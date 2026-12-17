@@ -1,0 +1,293 @@
+# BetBot — one app: API, probability engine, Telegram bot and Mini App
+
+Betting treated as a math problem: price the market, remove the bookmaker margin, compare
+with your own model, size with fractional Kelly, simulate the bundle, and paper-trade it
+until the numbers prove an edge.
+
+**It cannot guarantee profit.** Spreading bets lowers variance, not the vig. A bundle is
+only +EV if each bet is +EV. The Monte Carlo output shows this honestly.
+
+```
+FastAPI  ──  /api/*            JSON API + OpenAPI docs
+   │
+   ├── webapp/index.html      Telegram Mini App (no build step)
+   ├── Telegram bot           long polling or webhook
+   ├── SQLite                 events/odds store + paper ledger
+   ├── mathx/models           devig (power/Shin), Dixon-Coles, Elo, Kelly, arbitrage, MC
+   └── LLM layer              any OpenAI-compatible endpoint + Anthropic
+```
+
+## Quick start (Windows / Linux)
+
+```bash
+cd betbot_app
+python -m venv .venv
+.venv\Scripts\activate          # Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+copy .env.example .env          # Linux: cp
+copy profiles.example.json profiles.json
+copy results.example.csv results.csv   # replace with real historical results
+
+# dev with fake sample odds, API on http://127.0.0.1:8000
+set SEED_SAMPLE=1 && python main.py api
+```
+
+Open `http://127.0.0.1:8000` for the Mini App, `http://127.0.0.1:8000/docs` for the API.
+A one-shot CLI scan also works: `python main.py scan`.
+
+## Telegram
+
+1. **@BotFather** → `/newbot` → copy the token into `TELEGRAM_TOKEN`.
+2. Get your numeric id from **@userinfobot** → `TELEGRAM_ALLOWED_IDS=123456789`.
+3. Set `BOT_MODE=polling` and run `python main.py bot`, or leave it in `main.py api`
+   (the API process starts the bot thread).
+
+Commands: `/scan`, `/events`, `/add Home - Away | fonbet | 2.40 3.30 3.10`, `/top`,
+`/deep N`, `/backtest`, `/collect E0`, `/analyze N`, `/paper N`, `/bank`, `/stats`,
+`/settle ID win|lose|void`, `/llm`, `/predict`, `/app`.
+
+The Mini App and webhook mode need **https**. Long polling does not, which is why it is
+the default: a home PC behind NAT works fine.
+
+## Deploy to Oracle Cloud (Always Free)
+
+**1. Create the VM.** Oracle Console → Compute → Instances → Create.
+- Image: **Ubuntu 24.04** (or 22.04)
+- Shape: **VM.Standard.A1.Flex** (Ampere ARM, Always Free: up to 4 OCPU / 24 GB)
+- Add your SSH public key, download the private key.
+
+**2. Open the ports.** Networking → VCN → Security Lists → Default → Add Ingress Rules:
+`0.0.0.0/0` → TCP **80** and TCP **443**. (Port 22 is already open.)
+
+**3. Ship and run.** From this folder on your PC:
+
+```powershell
+.\deploy\push.ps1 -VmIp 123.45.67.89 -Key C:\Users\you\.ssh\oracle.key
+```
+
+or manually:
+
+```bash
+scp -i oracle.key -r betbot_app ubuntu@123.45.67.89:/tmp/
+ssh -i oracle.key ubuntu@123.45.67.89
+cd /tmp/betbot_app && bash deploy/oracle.sh
+```
+
+The script installs Docker, fixes Oracle's iptables rules, derives a free
+`<public-ip>.sslip.io` hostname, generates `APP_PASSWORD`, gets a Let's Encrypt
+certificate through Caddy, and starts everything. It prints the URL and password.
+
+**4. Finish in the console.**
+- Put `TELEGRAM_TOKEN` and `TELEGRAM_ALLOWED_IDS` in `/opt/betbot/.env`, then
+  `sudo docker compose -f /opt/betbot/docker-compose.yml up -d`.
+- @BotFather → your bot → **Bot Settings → Menu Button** → paste `https://<ip>.sslip.io`.
+- Optional: switch `BOT_MODE=webhook` (the app registers the webhook on startup; requires
+  the https URL, which you now have).
+
+No domain is required. `sslip.io` resolves `1.2.3.4.sslip.io` to `1.2.3.4`, and Caddy
+gets a real certificate for it. If you have a domain, point an A record at the VM and set
+`DOMAIN=` in `.env`.
+
+## Deploy from a home PC (free, no card): GitHub Pages + auto-renewing tunnel
+
+When no VM/domain is available, the Mini App is split in two:
+
+- **Permanent HTTPS front-end** on GitHub Pages (`STABLE_WEBAPP_URL`, e.g.
+  `https://<user>.github.io/betbot-web/`), committed as a public repo. The Telegram menu
+  button and `/app` always point here.
+- **API tunnel** via tunnelmole (cached node client, no account, no card), with
+  localhost.run over SSH and serveo as fallbacks. Its random hostname is written to
+  `data/public_url.txt`; with `BETBOT_DYNAMIC_URL=1` the server reads that file per request,
+  so a renewed tunnel needs no restart. The Pages copy pulls the current API host from
+  `config.js` and reaches it cross-origin (`CORS_ORIGINS=https://<user>.github.io`).
+
+Scripts (`deploy/`):
+
+| Script | Purpose |
+|---|---|
+| `tunnel.ps1` | Starts tunnelmole (default) / localhost.run / cloudflared / serveo, updates `deploy.env`, `data/public_url.txt`, Telegram menu button, and republishes Pages `config.js` |
+| `publish-web.ps1` | Pushes `webapp/index.html` + `config.js` to the Pages repo via GitHub API (token from the git credential store or `GITHUB_TOKEN`) |
+| `tunnel-watchdog.ps1` | Every 60 s: restarts `uvicorn` if the port is down, renews the tunnel (tunnelmole → localhost.run → serveo fallback) if two public URL probes fail, and republishes `config.js` if Pages points at a stale tunnel |
+| `install-autostart.ps1` | Registers the watchdog as a logon Scheduled Task (current user, no admin) |
+
+```powershell
+.\deploy\install-autostart.ps1     # register + start the watchdog now
+.\deploy\publish-web.ps1           # manual front-end / config.js publish
+```
+
+Logs: `%LOCALAPPDATA%\betbot\watchdog.log`. Free tunnel hostnames change every few hours;
+after a renewal GitHub Pages needs about a minute to rebuild `config.js`, so if the Mini App
+was already open during the switch, reopen it from the bot menu. GitHub Pages never needs a
+credit card; Oracle Cloud and Cloudflare named tunnels do require a card / own domain.
+tunnelmole is used first for low latency; if its TLS relay is blocked by the ISP
+(`ECONNRESET` on `service.tunnelmole.com:8083`), the watchdog falls back to localhost.run
+over plain SSH (works everywhere, but the free tier adds latency and may rotate the
+subdomain), then to serveo.
+
+## Russian bookmakers — what actually works
+
+Fonbet, Winline, BetBoom, Liga Stavok and Olimp have **no public odds API**. Their web
+clients use private endpoints behind geo-fencing and anti-bot protection; `fonbet.ru/api/*`
+returns the SPA HTML, and `line01w.bk6bba-resources.com` times out outside RU/CIS.
+
+So the app ships three layers:
+
+| Layer | Works? | How |
+|---|---|---|
+| Manual entry | always | Mini App form, `POST /api/events`, Telegram `/add` |
+| Fonbet feed | sometimes (RU/CIS) | `POST /api/feeds/refresh`, `FEEDS=fonbet` |
+| The Odds API | yes, with a free key | `ODDS_API_KEY`, sharp reference prices |
+
+Manual is not a downgrade: two books for one match is all the devigging needs, and a sharp
+reference book (Pinnacle via The Odds API) makes the estimate better.
+
+The football model can be trained from the SQLite history, not only from `results.csv`.
+`POST /api/data/collect` fills it from the free sources below; `/predict` still reads
+`results.csv` for a quick standalone estimate. `results.example.csv` is a tiny placeholder.
+
+## Historical data and the analysis lab
+
+Two keyless sources cover the data needs:
+
+| Source | Gives | Leagues |
+|---|---|---|
+| football-data.co.uk | results + closing 1X2 odds (Pinnacle/bet365/average) | England E0-E3, Germany D1-D2, Spain, Italy, France, NL, BE, PT, TR, SCO, GR |
+| OpenLigaDB | German results, no odds | Bundesliga 1-3 |
+
+Collect from the Mini App (**Analysis -> Collect data**), from Telegram (`/collect E0`),
+or from the API:
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/data/collect -H 'Content-Type: application/json' \
+  -d '{"source":"football-data","leagues":["E0","D1","SP1","I1","F1"],"seasons":["2627","2526"]}'
+```
+
+CSV import accepts `home,away,hg,ag,date,league,oh,od,oa,book` (header names are matched
+case-insensitively; `FTHG`/`FTAG`/`PSCH` etc. also work). The store deduplicates.
+
+The Analysis tab and `/api/analysis/{event_id}` return one report per stored event:
+
+- **Regression**: Poisson GLM for goals (Elo, form, goal difference, rest, home),
+  logistic models for home win / over 2.5 / BTTS, OLS for total goals. Coefficients,
+  standard errors, z/t, p-values, pseudo-R², AUC and AIC are included.
+- **Prediction**: expected goals, full scoreline matrix and 90% intervals from draws of
+  the coefficient distribution (multivariate normal).
+- **History**: league baselines, team form (last 10), head-to-head, rest days.
+- **Patterns**: streaks, BTTS/over/clean-sheet rates tested against the league base rate
+  with a two-proportion z-test; the sample size is always shown.
+- **Technical**: odds history per book, RSI(14), EMA(5/20), drift, volatility and
+  cross-book dispersion. One snapshot is reported as unavailable instead of inventing a
+  trend.
+- **Backtest**: walk-forward, refit only on earlier matches, flat 1-unit stakes at closing
+  odds, bootstrap 95% ROI interval, Brier/log-loss skill versus the closing line.
+- **Ranking**: `/api/top` scores every outcome by `EV x confidence` and returns at most
+  one pick per event. "High" confidence is reserved for models that have matched the
+  closing line out of sample.
+
+Everything above is deterministic pure Python (no numpy/scipy). The LLM layer is separate
+and cannot change these numbers. Charts are inline SVG in `/api/charts/*.svg`.
+
+**Expect a negative backtest.** The closing line is a strong opponent; on the bundled
+five-league sample the blended model is roughly at market level and the pure model is
+worse. The app reports that instead of hiding it. A positive ROI with a confidence
+interval that spans zero is not proof of an edge.
+
+## LLM research
+
+`profiles.json` is a dict of named profiles. Any OpenAI-compatible endpoint works:
+
+```json
+"local-ollama": {
+  "kind": "openai_compat",
+  "base_url": "http://localhost:11434/v1",
+  "model": "qwen2.5:14b",
+  "api_key": ""
+}
+```
+
+- Local: Ollama (`11434`), LM Studio (`1234`), llama.cpp (`8080`), vLLM (`8001`),
+  your FreeLLMBackend router (`${LLM_BASE_URL}`).
+- Hosted: Gemini, Groq, OpenRouter, Z.ai, OpenAI, Anthropic.
+- Keys use `"api_key": "env:NAME"`, so no secret is stored in the JSON.
+
+The model sees Google News RSS headlines plus the devigged market probabilities and returns
+`{"adjust": {...}, "confidence": ..., "notes": [...]}`. The tilt is capped at **±0.15
+log-odds**, so the LLM can inform the price but never set it.
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/health` | public liveness |
+| GET | `/api/config` | books, limits, LLM profiles, feeds |
+| GET/POST | `/api/events` | list / add event + odds |
+| DELETE | `/api/events/{id}` | remove |
+| POST | `/api/feeds/refresh` | pull configured feeds |
+| GET | `/api/data` | stored history summary + sources |
+| POST | `/api/data/collect` | download results/odds from football-data or OpenLigaDB |
+| POST | `/api/data/import` | import results CSV |
+| DELETE | `/api/data/results` | wipe stored historical results |
+| POST | `/api/scan` | value bets + arbs + MC |
+| GET | `/api/scan/last` | last result |
+| GET | `/api/top` | ranked most probable profitable bets |
+| GET | `/api/analysis/{event_id}` | regression, history, patterns, technical, conclusions |
+| GET | `/api/backtest` | walk-forward model vs closing odds |
+| GET | `/api/charts/{event_id}.svg` | analysis dashboard |
+| GET | `/api/charts/backtest.svg` | equity + calibration |
+| GET | `/api/charts/ledger.svg` | paper-bankroll curve |
+| POST | `/api/events/{id}/research` | LLM re-pricing |
+| POST | `/api/arbitrage` | sure-bet check |
+| POST | `/api/kelly` | stake sizing |
+| POST | `/api/simulate` | Monte Carlo |
+| POST | `/api/predict` | Dixon-Coles for a fixture |
+| GET/POST | `/api/ledger`, `/api/bets` | paper ledger |
+| POST | `/api/bets/{id}/settle` | win/lose/void |
+| GET | `/api/stats` | ROI + bootstrap 95% CI |
+
+Auth: if `APP_PASSWORD` (or `API_TOKEN`) is set, send `X-App-Password: <pw>` or
+`Authorization: Bearer <pw>`. Inside Telegram the Mini App sends signed `initData`
+(HMAC-validated), so the password prompt is skipped.
+
+## Math notes
+
+- **Devig:** power method by default, Shin available. Implied probabilities from one book
+  sum to >100%; the difference is the margin.
+- **Model:** Poisson with Dixon-Coles low-score correction; attack/defence strengths
+  shrunk toward the league mean. Elo for 2-way sports.
+- **Blend:** logarithmic opinion pool, `W_MARKET=0.7` by default.
+- **Staking:** fractional Kelly (0.25), 3% per bet, 15% total exposure, one outcome per event.
+- **Arbitrage:** `sum(1/odds) < 1`. Real arbs are 0.5–3% and disappear in minutes.
+- **Uncertainty:** the bundle MC assumes your probabilities are true. `GET /api/stats`
+  bootstraps the realized PnL, which is the honest test of whether an edge exists.
+
+## Layout
+
+```
+app.py                 FastAPI app, lifespan, Telegram webhook
+main.py                CLI: scan | bot | api | predict
+betbot/api.py          routes, auth, request models
+betbot/bot.py          Telegram commands + polling loop
+betbot/config.py       env/.env configuration
+betbot/store.py        SQLite events/odds/results/odds history
+betbot/feeds.py        Fonbet attempt, The Odds API, manual fallback
+betbot/engine.py       market scan, devig, serialisation
+betbot/mathx.py        devig, EV, Kelly, arbitrage, pooling, Monte Carlo
+betbot/models.py       Dixon-Coles, Elo
+betbot/datacollect.py  football-data.co.uk, OpenLigaDB, CSV import
+betbot/stats.py        pure-Python regression, bootstrap, tests, indicators
+betbot/analysis.py     regression model, patterns, technical, backtest, ranking
+betbot/charts.py       inline SVG charts (line/bar/heatmap/scatter/donut)
+betbot/ledger.py       paper trading
+betbot/llm.py          OpenAI-compatible + Anthropic clients
+webapp/index.html      Mini App (Scan / Events / Analysis / Ledger / Model)
+deploy/oracle.sh       one-shot VM setup (Docker + Caddy + HTTPS)
+deploy/push.ps1        Windows → VM upload and run
+deploy/tunnel.ps1      public HTTPS tunnel + menu button + Pages config sync
+deploy/publish-web.ps1 GitHub Pages front-end publisher
+deploy/tunnel-watchdog.ps1  keeps uvicorn + tunnel + Pages config alive
+deploy/install-autostart.ps1 logon Scheduled Task for the watchdog
+betbot/public_url.py   dynamic tunnel URL / STABLE_WEBAPP_URL resolver
+```
+
+Paper trading only. Not financial advice.

@@ -1,0 +1,10 @@
+event_id,sport,league,home,away,start,bookmaker,o_home,o_draw,o_away
+e1,soccer,RPL (FAKE SAMPLE),Zenit,Spartak,2026-12-20,fonbet,2.40,3.30,3.10
+e1,soccer,RPL (FAKE SAMPLE),Zenit,Spartak,2026-12-20,winline,2.20,3.60,3.40
+e1,soccer,RPL (FAKE SAMPLE),Zenit,Spartak,2026-12-20,pinnacle,2.15,3.45,3.50
+e2,soccer,RPL (FAKE SAMPLE),CSKA,Dynamo,2026-12-20,fonbet,2.05,3.30,3.90
+e2,soccer,RPL (FAKE SAMPLE),CSKA,Dynamo,2026-12-20,winline,2.10,3.25,3.80
+e2,soccer,RPL (FAKE SAMPLE),CSKA,Dynamo,2026-12-20,pinnacle,1.95,3.50,4.10
+e3,tennis,ATP (FAKE SAMPLE),Player A,Player B,2026-12-21,fonbet,1.85,,2.05
+e3,tennis,ATP (FAKE SAMPLE),Player A,Player B,2026-12-21,winline,1.80,,2.10
+e3,tennis,ATP (FAKE SAMPLE),Player A,Player B,2026-12-21,pinnacle,1.78,,2.17

@@ -1,0 +1,1154 @@
+<!doctype html>
+<html lang="en" id="langRoot">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BetBot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
+<style>
+:root{
+  --bg:#0a0e13; --panel:#121a23; --panel2:#18232e; --line:#243342; --text:#e9f1f8;
+  --muted:#8ba1b6; --accent:#3ddc97; --accent2:#5aa9ff; --danger:#ff6b6b; --warn:#ffc857;
+  --radius:16px; --pad:16px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:rgba(10,14,19,.92);backdrop-filter:blur(12px);
+  border-bottom:1px solid var(--line);padding:12px var(--pad) 10px;display:flex;align-items:center;gap:10px}
+.logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(135deg,var(--accent),var(--accent2));
+  display:grid;place-items:center;font-weight:800;color:#04120b;font-size:15px;flex-shrink:0}
+h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+.bank{margin-left:auto;text-align:right;font-size:12px;color:var(--muted);flex-shrink:0}
+.bank b{display:block;color:var(--text);font-size:15px;font-variant-numeric:tabular-nums}
+.lang-switch{display:flex;gap:2px;background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+  padding:2px;flex-shrink:0}
+.lang-switch button{padding:5px 7px;font-size:11px;line-height:1;border-radius:999px;background:transparent;
+  color:var(--muted);font-weight:700;min-width:28px}
+.lang-switch button.on{background:rgba(61,220,151,.16);color:var(--accent)}
+main{padding:var(--pad);display:grid;gap:14px;max-width:820px;margin:0 auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.card h2{font-size:13px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px;font-weight:600}
+.muted{color:var(--muted)} .small{font-size:12px}
+.row{display:flex;align-items:center;gap:8px} .spread{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+button{font:inherit;border:0;border-radius:12px;padding:11px 14px;background:var(--panel2);color:var(--text);
+  font-weight:600;cursor:pointer;transition:.15s transform,.15s background}
+button:active{transform:scale(.98)}
+button.primary{background:linear-gradient(135deg,var(--accent),#2bbf83);color:#04120b}
+button.ghost{background:transparent;border:1px solid var(--line)}
+button.danger{background:rgba(255,107,107,.12);color:var(--danger)}
+button.sm{padding:7px 10px;font-size:12px;border-radius:9px}
+button:disabled{opacity:.5;cursor:default}
+input,select,textarea{width:100%;font:inherit;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+  border-radius:11px;padding:11px 12px;outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent2)}
+label{font-size:12px;color:var(--muted);display:block;margin:0 0 5px}
+.field{margin-bottom:10px}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:4px 8px;border-radius:999px;
+  background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.pill.ok{color:var(--accent);border-color:rgba(61,220,151,.35);background:rgba(61,220,151,.08)}
+.pill.bad{color:var(--danger);border-color:rgba(255,107,107,.3);background:rgba(255,107,107,.08)}
+.pill.warn{color:var(--warn);border-color:rgba(255,200,87,.3);background:rgba(255,200,87,.08)}
+.bet{border:1px solid var(--line);border-radius:13px;padding:12px;background:var(--panel2);margin-bottom:9px}
+.bet .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.bet .ev{font-weight:650;font-size:14px}
+.bet .meta{font-size:12px;color:var(--muted);margin-top:3px}
+.bet .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:9px}
+.bet .stats div{background:var(--panel);border-radius:9px;padding:7px 8px}
+.bet .stats span{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px}
+.bet .stats b{font-size:13px;font-variant-numeric:tabular-nums}
+.pos{color:var(--accent)} .neg{color:var(--danger)} .warn{color:var(--warn)}
+.arb{border-color:rgba(61,220,151,.4);background:linear-gradient(180deg,rgba(61,220,151,.08),var(--panel2))}
+.empty{text-align:center;color:var(--muted);padding:28px 10px;font-size:14px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);
+  background:rgba(13,19,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line);
+  padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+nav button{background:none;color:var(--muted);padding:8px 4px;border-radius:10px;font-size:11px;font-weight:600;
+  display:flex;flex-direction:column;align-items:center;gap:3px}
+nav button .i{font-size:18px;line-height:1}
+nav button.active{color:var(--accent);background:rgba(61,220,151,.07)}
+.toast{position:fixed;left:50%;bottom:calc(88px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  background:#e9f1f8;color:#08121a;padding:10px 16px;border-radius:12px;font-weight:600;font-size:13px;
+  z-index:50;box-shadow:0 8px 30px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:.2s;max-width:90vw;text-align:center}
+.toast.show{opacity:1}
+.overlay{position:fixed;inset:0;background:rgba(5,8,12,.78);backdrop-filter:blur(6px);z-index:40;
+  display:none;align-items:center;justify-content:center;padding:20px}
+.overlay.show{display:flex}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;width:100%;max-width:440px;
+  max-height:85vh;overflow:auto}
+.sheet h3{margin:0 0 12px;font-size:16px}
+.kv{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;gap:10px}
+.kv:last-child{border:0}
+.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.tabs button{padding:7px 11px;font-size:12px;border-radius:999px;background:var(--panel2);color:var(--muted)}
+.tabs button.on{background:rgba(90,169,255,.15);color:var(--accent2)}
+.spinner{width:16px;height:16px;border:2px solid rgba(255,255,255,.25);border-top-color:#fff;border-radius:50%;
+  display:inline-block;animation:spin .7s linear infinite;vertical-align:-3px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+.tbl{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child{text-align:left}
+.tbl th{color:var(--muted);font-weight:600;font-size:10px;text-transform:uppercase;letter-spacing:.4px}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;margin:12px 0;overflow-x:auto}
+.chart svg{display:block;max-width:100%;height:auto}
+.formp{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;font-size:11px;font-weight:700;margin-right:3px}
+.formp.W{background:rgba(61,220,151,.16);color:var(--accent)}
+.formp.D{background:rgba(255,200,87,.14);color:var(--warn)}
+.formp.L{background:rgba(255,107,107,.14);color:var(--danger)}
+details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
+@media(max-width:420px){.bet .stats{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">BB</div>
+  <div><h1>BetBot</h1><div class="small muted" id="subtitle" data-i18n="subtitle">probability engine / вероятностный движок</div></div>
+  <div class="bank"><b id="hdrBank">—</b><span id="hdrMode" data-i18n="paper_mode">paper</span></div>
+  <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
+    <button type="button" data-lang="ru" data-i18n-title="lang_ru_title" title="Русский">RU</button>
+    <button type="button" data-lang="en" data-i18n-title="lang_en_title" title="English">EN</button>
+  </div>
+</header>
+
+<main>
+  <!-- SCAN -->
+  <section id="view-scan">
+    <div class="card">
+      <div class="spread">
+        <div><h2 style="margin:0" data-i18n="scan_title">Market scan</h2><div class="small muted" id="scanMeta" data-i18n="scan_meta_empty">no scan yet</div></div>
+        <button class="primary" id="btnScan" data-i18n="btn_run_scan">Run scan</button>
+      </div>
+      <div class="grid3" style="margin-top:12px">
+        <div class="card" style="padding:10px;background:var(--panel2)"><div class="small muted" data-i18n="kpi_value">Value bets</div><b id="kpiBets">0</b></div>
+        <div class="card" style="padding:10px;background:var(--panel2)"><div class="small muted" data-i18n="kpi_sure">Sure bets</div><b id="kpiArbs">0</b></div>
+        <div class="card" style="padding:10px;background:var(--panel2)"><div class="small muted" data-i18n="kpi_profit">P(profit)</div><b id="kpiP">—</b></div>
+      </div>
+    </div>
+    <div id="scanBody"></div>
+    <div class="card"><div class="note" data-i18n="scan_disclaimer">Diversification lowers variance, not the bookmaker's margin.
+      A bundle only has positive expected value if each bet does. The Monte Carlo figure assumes my
+      probabilities are correct — that is the whole risk.</div></div>
+  </section>
+
+  <!-- EVENTS -->
+  <section id="view-events" hidden>
+    <div class="card">
+      <div class="spread"><h2 style="margin:0" data-i18n="odds_input">Odds input</h2><button class="ghost sm" id="btnRefreshFeeds" data-i18n="btn_refresh_feeds">Refresh feeds</button></div>
+      <div class="small muted" style="margin:8px 0 12px" data-i18n="feeds_note">Russian books have no public odds API.
+        Enter prices you see in the app; more books = better devigging.</div>
+      <div class="grid2">
+        <div class="field"><label data-i18n="lbl_home">Home</label><input id="fHome" data-i18n-placeholder="ph_home" placeholder="Zenit"></div>
+        <div class="field"><label data-i18n="lbl_away">Away</label><input id="fAway" data-i18n-placeholder="ph_away" placeholder="Spartak"></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label data-i18n="lbl_league">League</label><input id="fLeague" data-i18n-placeholder="ph_league" placeholder="RPL"></div>
+        <div class="field"><label data-i18n="lbl_bookmaker">Bookmaker</label><input id="fBook" data-i18n-placeholder="ph_book" value="fonbet"></div>
+      </div>
+      <div class="grid3">
+        <div class="field"><label data-i18n="lbl_oh">Home odds</label><input id="fOh" inputmode="decimal" placeholder="2.40"></div>
+        <div class="field"><label data-i18n="lbl_od">Draw</label><input id="fOd" inputmode="decimal" placeholder="3.30"></div>
+        <div class="field"><label data-i18n="lbl_oa">Away odds</label><input id="fOa" inputmode="decimal" placeholder="3.10"></div>
+      </div>
+      <button class="primary" id="btnAdd" style="width:100%" data-i18n="btn_add_odds">Add odds</button>
+    </div>
+    <div id="eventsBody"></div>
+  </section>
+
+  <!-- LEDGER -->
+  <section id="view-ledger" hidden>
+    <div class="card">
+      <h2 data-i18n="ledger_title">Paper bankroll</h2>
+      <div class="grid3">
+        <div><div class="small muted" data-i18n="lbl_balance">Balance</div><b id="lBal">—</b></div>
+        <div><div class="small muted" data-i18n="lbl_in_play">In play</div><b id="lIn">—</b></div>
+        <div><div class="small muted" data-i18n="lbl_free">Free</div><b id="lFree">—</b></div>
+      </div>
+      <div style="height:12px"></div>
+      <div class="kv"><span data-i18n="lbl_roi">ROI</span><b id="sRoi">—</b></div>
+      <div class="kv"><span data-i18n="lbl_win_rate">Win rate</span><b id="sWin">—</b></div>
+      <div class="kv"><span data-i18n="lbl_pnl">PnL</span><b id="sPnl">—</b></div>
+      <div class="kv"><span data-i18n="lbl_mdd">Max drawdown</span><b id="sMdd">—</b></div>
+      <div class="kv"><span data-i18n="lbl_ci">PnL 95% CI</span><b id="sCi">—</b></div>
+    </div>
+    <div id="ledgerBody"></div>
+  </section>
+
+  <!-- MODEL -->
+  <section id="view-model" hidden>
+    <div class="card">
+      <h2 data-i18n="model_title">Research model</h2>
+      <div class="field"><label data-i18n="lbl_llm_profile">LLM profile</label><select id="llmSelect"></select></div>
+      <div class="row">
+        <button class="ghost" id="btnLlmTest" style="flex:1" data-i18n="btn_llm_test">Test model</button>
+        <button class="primary" id="btnLlmSave" style="flex:1" data-i18n="btn_llm_save">Use for research</button>
+      </div>
+      <div class="small muted" id="llmNote" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2 data-i18n="football_title">Football model</h2>
+      <div class="grid2">
+        <div class="field"><label data-i18n="lbl_home">Home</label><input id="pHome" data-i18n-placeholder="ph_home" placeholder="Zenit"></div>
+        <div class="field"><label data-i18n="lbl_away">Away</label><input id="pAway" data-i18n-placeholder="ph_away" placeholder="Spartak"></div>
+      </div>
+      <button class="ghost" id="btnPredict" style="width:100%" data-i18n="btn_predict">Predict</button>
+      <div id="predictOut" class="small" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2 data-i18n="calc_title">Calculators</h2>
+      <div class="tabs">
+        <button class="on" data-calc="arb" data-i18n="calc_arb">Sure bet</button>
+        <button data-calc="kelly" data-i18n="calc_kelly">Kelly</button>
+        <button data-calc="sim" data-i18n="calc_sim">Monte Carlo</button>
+      </div>
+      <div id="calcBody"></div>
+    </div>
+  </section>
+
+  <!-- ANALYSIS -->
+  <section id="view-analysis" hidden>
+    <div class="card">
+      <div class="spread">
+        <div><h2 style="margin:0" data-i18n="analysis_title">Analysis lab</h2><div class="small muted" id="dataMeta" data-i18n="data_meta_empty">no history yet</div></div>
+        <button class="ghost sm" id="btnCollect" data-i18n="btn_collect">Collect data</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary sm" id="btnTop" style="flex:1" data-i18n="btn_top">Rank profitable bets</button>
+        <button class="ghost sm" id="btnBt" style="flex:1" data-i18n="btn_bt">Backtest</button>
+      </div>
+      <div class="small muted" id="analysisNote" style="margin-top:8px" data-i18n="analysis_note">
+        Data, regression, form, patterns and odds movement. Charts are drawn from the stored numbers.
+      </div>
+    </div>
+    <div id="topBody"></div>
+    <div class="card">
+      <h2 data-i18n="report_title">Event report</h2>
+      <div class="field"><label data-i18n="lbl_stored_event">Stored event</label><select id="analysisEvent"></select></div>
+      <button class="primary" id="btnAnalyse" style="width:100%" data-i18n="btn_analyse">Run full analysis</button>
+    </div>
+    <div id="reportBody"></div>
+    <div id="chartBody"></div>
+    <div id="btBody"></div>
+  </section>
+</main>
+
+<nav>
+  <button type="button" data-view="scan" class="active"><span class="i">◎</span><span data-i18n="nav_scan">Scan</span></button>
+  <button type="button" data-view="events"><span class="i">≡</span><span data-i18n="nav_events">Events</span></button>
+  <button type="button" data-view="analysis"><span class="i">▦</span><span data-i18n="nav_analysis">Analysis</span></button>
+  <button type="button" data-view="ledger"><span class="i">▤</span><span data-i18n="nav_ledger">Ledger</span></button>
+  <button type="button" data-view="model"><span class="i">⌘</span><span data-i18n="nav_model">Model</span></button>
+</nav>
+
+<div class="toast" id="toast"></div>
+
+<div class="overlay" id="login">
+  <div class="sheet">
+    <h3 data-i18n="login_title">BetBot is locked</h3>
+    <p class="note" data-i18n-html="login_note">Enter the app password from <code>.env</code> (APP_PASSWORD). Inside Telegram this is skipped automatically.</p>
+    <div class="field"><label data-i18n="lbl_password">Password</label><input id="pw" type="password" autocomplete="current-password"></div>
+    <button class="primary" id="btnLogin" style="width:100%" data-i18n="btn_unlock">Unlock</button>
+  </div>
+</div>
+
+<div class="overlay" id="modal"><div class="sheet" id="modalBody"></div></div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#0a0e13'); tg.setBackgroundColor('#0a0e13'); } catch(e){} }
+
+// ---- i18n ---------------------------------------------------------------
+const I18N = {
+  en: {
+    subtitle: 'probability engine',
+    paper_mode: 'paper',
+    lang_ru_title: 'Switch to Russian',
+    lang_en_title: 'Switch to English',
+    nav_scan: 'Scan', nav_events: 'Events', nav_analysis: 'Analysis', nav_ledger: 'Ledger', nav_model: 'Model',
+    scan_title: 'Market scan', scan_meta_empty: 'no scan yet', btn_run_scan: 'Run scan', scanning: 'Scanning',
+    kpi_value: 'Value bets', kpi_sure: 'Sure bets', kpi_profit: 'P(profit)',
+    scan_disclaimer: "Diversification lowers variance, not the bookmaker's margin. A bundle only has positive expected value if each bet does. The Monte Carlo figure assumes my probabilities are correct — that is the whole risk.",
+    odds_input: 'Odds input', btn_refresh_feeds: 'Refresh feeds',
+    feeds_note: 'Russian books have no public odds API. Enter prices you see in the app; more books = better devigging.',
+    lbl_home: 'Home', lbl_away: 'Away', lbl_league: 'League', lbl_bookmaker: 'Bookmaker',
+    lbl_oh: 'Home odds', lbl_od: 'Draw', lbl_oa: 'Away odds',
+    ph_home: 'Zenit', ph_away: 'Spartak', ph_league: 'RPL', ph_book: 'fonbet',
+    btn_add_odds: 'Add odds',
+    ledger_title: 'Paper bankroll', lbl_balance: 'Balance', lbl_in_play: 'In play', lbl_free: 'Free',
+    lbl_roi: 'ROI', lbl_win_rate: 'Win rate', lbl_pnl: 'PnL', lbl_mdd: 'Max drawdown', lbl_ci: 'PnL 95% CI',
+    model_title: 'Research model', lbl_llm_profile: 'LLM profile',
+    btn_llm_test: 'Test model', btn_llm_save: 'Use for research',
+    football_title: 'Football model', btn_predict: 'Predict', predict_home: 'Home', predict_draw: 'Draw', predict_away: 'Away',
+    predict_xg: 'Expected goals', predict_fair: 'fair',
+    calc_title: 'Calculators', calc_arb: 'Sure bet', calc_kelly: 'Kelly', calc_sim: 'Monte Carlo',
+    analysis_title: 'Analysis lab', data_meta_empty: 'no history yet', btn_collect: 'Collect data',
+    btn_top: 'Rank profitable bets', btn_bt: 'Backtest',
+    analysis_note: 'Data, regression, form, patterns and odds movement. Charts are drawn from the stored numbers.',
+    report_title: 'Event report', lbl_stored_event: 'Stored event', btn_analyse: 'Run full analysis',
+    login_title: 'BetBot is locked',
+    login_note: 'Enter the app password from <code>.env</code> (APP_PASSWORD). Inside Telegram this is skipped automatically.',
+    lbl_password: 'Password', btn_unlock: 'Unlock',
+    toast_wrong_password: 'Wrong password', toast_paper_placed: 'Paper bet placed',
+    toast_scan_result: '{bets} value bet(s), {arbs} sure bet(s)',
+    toast_home_away_req: 'Home and away are required', toast_odds_req: 'Home and away odds are required',
+    toast_odds_saved: 'Odds saved', toast_no_feed: 'No automatic feed available', toast_fetched: 'Fetched {ok}',
+    toast_deleted: 'Deleted', confirm_delete_event: 'Delete this event?',
+    toast_add_event_first: 'Add an event with odds first', toast_no_profile: 'No profile',
+    toast_model_works: 'Model works', toast_model_failed: 'Model failed', toast_model_set: 'Research model set',
+    toast_both_teams: 'Both teams are required', toast_enter_two_odds: 'Enter at least two odds',
+    toast_no_valid_rows: 'No valid rows', toast_settled: 'Settled',
+    hdr_llm: 'LLM: {name}', hdr_no_llm: 'no LLM',
+    research_note_capped: 'Research is capped at ±0.15 log-odds, so the model can inform the price but never set it.',
+    no_profiles_note: 'No profiles.json yet. Copy profiles.example.json and add a model.',
+    scan_events_analysed: '{n} events analysed',
+    sure_bet: 'Sure bet', note_verify_odds: 'Verify live odds; limits and line moves kill most of these.',
+    value_bets: 'Value bets',
+    empty_no_bets: 'No bet cleared the filters. That is a valid result — the market may simply be efficient.',
+    bundle_mc: 'Bundle Monte Carlo', lbl_mean_pnl: 'Mean PnL', lbl_p5: '5th percentile',
+    lbl_p95: '95th percentile', lbl_worst_run: 'Worst run', lbl_total_stake: 'Total stake',
+    note_mc: 'Never 100%. This assumes every bet has the probability I estimated.',
+    lbl_model_p: 'model p', lbl_market: 'market', lbl_stake: 'stake', lbl_odds: 'odds',
+    lbl_confidence: 'confidence', outcome_home: 'home', outcome_draw: 'draw', outcome_away: 'away',
+    btn_paper_bet: 'Paper bet', btn_research: 'Research',
+    research_title: 'Research', research_asking: 'Asking {model} …', research_conf: 'confidence {p}',
+    research_no_notes: 'No notes.', research_headlines: 'Headlines seen by the model:', research_none: '(none)',
+    btn_close: 'Close',
+    events_empty: 'No events yet.<br>Add two books for the same match above.',
+    events_stored: '{n} stored', pill_target: 'target', no_odds: 'no odds',
+    no_history_yet: 'no historical results yet',
+    data_meta: '{n} matches · {w} with closing odds · {l} league(s)',
+    no_events_stored: 'no events stored',
+    collecting: 'Collecting', toast_collected: '+{added} matches ({total} total)',
+    ranking: 'Ranking', testing: 'Testing',
+    ranked_picks: 'Ranked picks',
+    ranked_meta: '{matches} matches in history · {events} events analysed',
+    empty_no_picks: 'No positive-EV price at the moment.<br>Passing is a valid position; the market may simply be efficient.',
+    btn_full_report: 'Full report',
+    ledger_bets: 'Bets', ledger_stake: 'stake {x}', ledger_pnl: 'PnL {x}',
+    ledger_empty: 'No paper bets yet. Run a scan and use “Paper bet”.',
+    status_open: 'open', status_win: 'win', status_lose: 'lose', status_void: 'void',
+    btn_win: 'Win', btn_lose: 'Lose', btn_void: 'Void',
+    th_feature: 'feature', th_coef: 'coef', th_se: 'se', th_zt: 'z/t', th_p: 'p',
+    no_history_team: '{name}: no historical matches',
+    team_meta: '{w}W {d}D {l}L · {ppg} PPG · {gf}-{ga} goals · streak {res}{len}',
+    pill_over: 'over {p}',
+    generated_at: 'generated {date}',
+    priced_outcomes: 'Priced outcomes',
+    th_outcome: 'outcome', th_market: 'market', th_model: 'model', th_blend: 'blend', th_best: 'best',
+    th_ev: 'EV', th_stake: 'stake', th_conf: 'conf',
+    market_note: 'Market is devigged from {refs}; the price is the best of {books}. Overround {over}.',
+    available_books: 'the available books', all_books: 'all books',
+    regression_model: 'Regression model', lbl_expected_goals: 'Expected goals',
+    lbl_poisson_fit: 'Poisson fit', lbl_poisson_fit_val: '{n} matches · pseudo R² {r}',
+    lbl_home_logistic: 'Home-win logistic', lbl_over25: 'Over 2.5', lbl_btts: 'BTTS',
+    details_poisson: 'Poisson coefficients (goals ~ Elo + form + rest + home)',
+    details_logistic: 'Logistic coefficients (home win / over 2.5 / BTTS)',
+    logistic_home: 'home win', logistic_over25: 'over 2.5', logistic_btts: 'btts',
+    recent_form: 'Recent form',
+    h2h_note: 'H2H {n}: {hw}-{d}-{aw}, {avg} goals/game, over {p}',
+    pattern_tests: 'Pattern tests',
+    th_team_pattern: 'team / pattern', th_hits: 'hits', th_rate: 'rate', th_base: 'base', th_z: 'z', th_verdict: 'verdict',
+    pattern_note: 'A z of 2+ is a two-sigma deviation; with many tests some appear by chance. Sample size is shown for a reason.',
+    verdict_signal: 'signal', verdict_lean: 'lean', verdict_noise: 'noise',
+    technical_title: 'Technical: odds movement',
+    th_open: 'open', th_now: 'now', th_drift: 'drift', th_rsi: 'RSI', th_trend: 'trend',
+    technical_note: '{n} snapshots, primary book {book}. Falling odds (negative drift) mean money is arriving on that side; RSI below 30 is an extended move.',
+    no_series: 'no series', no_book: '—',
+    trend_up: 'up', trend_down: 'down', trend_flat: 'flat',
+    walkforward: 'Walk-forward backtest', lbl_bets_matches: 'Bets / matches',
+    lbl_roi_ci: 'ROI (95% CI)', lbl_brier_skill: 'Brier skill vs market', lbl_pure_skill: 'Pure-model Brier skill',
+    fitting: 'Fitting regression, form and pattern tests…', running_wf: 'Running walk-forward test…',
+    not_enough_data: 'not enough data',
+    matches_scored: 'Matches scored', flat_bets: 'Flat-stake bets',
+    lbl_hit_rate: 'Hit rate', lbl_brier_market: 'Brier / market',
+    lbl_blended_skill: 'Blended skill', lbl_pure_model_skill: 'Pure-model skill',
+    th_bets: 'bets', th_hit: 'hit',
+    model_testing: 'Testing…', model_ok: 'OK · {model} replied “{reply}”', model_failed_prefix: 'Failed: {err}',
+    calc_arb_label: 'Decimal odds, one per outcome', calc_check: 'Check',
+    sure_bet_pos: 'Sure bet +{p}%', stake_shares: 'stake shares: {s}',
+    no_sure_bet: 'no sure bet: implied probabilities sum to >= 100%',
+    calc_kelly_p: 'Your probability', calc_kelly_o: 'Decimal odds', calc_kelly_b: 'Bankroll',
+    calc_kelly_f: 'Kelly fraction', calc_size: 'Size it', lbl_full_kelly: 'Full Kelly', lbl_stake2: 'Stake',
+    calc_sim_label: 'Bets: probability, odds, stake (one per line)', calc_simulate: 'Simulate',
+    lbl_mean: 'Mean', lbl_p5_short: '5th pct', lbl_p95_short: '95th pct',
+    conf_high: 'high', conf_medium: 'medium', conf_low: 'low',
+    units_suffix: ''
+  },
+  ru: {
+    subtitle: 'вероятностный движок',
+    paper_mode: 'бумажный',
+    lang_ru_title: 'Переключить на русский',
+    lang_en_title: 'Switch to English',
+    nav_scan: 'Скан', nav_events: 'События', nav_analysis: 'Анализ', nav_ledger: 'Журнал', nav_model: 'Модель',
+    scan_title: 'Сканирование рынка', scan_meta_empty: 'сканирование ещё не запускалось', btn_run_scan: 'Запустить скан', scanning: 'Сканирую',
+    kpi_value: 'Value-ставки', kpi_sure: 'Sure bets', kpi_profit: 'P(прибыль)',
+    scan_disclaimer: 'Диверсификация снижает дисперсию, но не маржу букмекера. Пакет ставок имеет положительное матожидание, только если каждая ставка в нём прибыльна. Оценка Монте-Карло предполагает, что мои вероятности верны — в этом и заключается весь риск.',
+    odds_input: 'Ввод коэффициентов', btn_refresh_feeds: 'Обновить фиды',
+    feeds_note: 'У российских букмекеров нет публичного API коэффициентов. Вводите цены, которые видите в приложении; чем больше букмекеров, тем точнее оценка.',
+    lbl_home: 'Хозяева', lbl_away: 'Гости', lbl_league: 'Лига', lbl_bookmaker: 'Букмекер',
+    lbl_oh: 'Коэф. на хозяев', lbl_od: 'Ничья', lbl_oa: 'Коэф. на гостей',
+    ph_home: 'Зенит', ph_away: 'Спартак', ph_league: 'РПЛ', ph_book: 'fonbet',
+    btn_add_odds: 'Добавить коэффициенты',
+    ledger_title: 'Бумажный банкролл', lbl_balance: 'Баланс', lbl_in_play: 'В игре', lbl_free: 'Свободно',
+    lbl_roi: 'ROI', lbl_win_rate: 'Доля побед', lbl_pnl: 'PnL', lbl_mdd: 'Макс. просадка', lbl_ci: 'PnL 95% ДИ',
+    model_title: 'Исследовательская модель', lbl_llm_profile: 'LLM-профиль',
+    btn_llm_test: 'Проверить модель', btn_llm_save: 'Использовать для анализа',
+    football_title: 'Футбольная модель', btn_predict: 'Прогноз', predict_home: 'Хозяева', predict_draw: 'Ничья', predict_away: 'Гости',
+    predict_xg: 'Ожидаемые голы', predict_fair: 'честный',
+    calc_title: 'Калькуляторы', calc_arb: 'Sure bet', calc_kelly: 'Келли', calc_sim: 'Монте-Карло',
+    analysis_title: 'Аналитическая лаборатория', data_meta_empty: 'истории пока нет', btn_collect: 'Загрузить данные',
+    btn_top: 'Рейтинг прибыльных ставок', btn_bt: 'Бэктест',
+    analysis_note: 'Данные, регрессия, форма, паттерны и движение коэффициентов. Графики строятся по сохранённым числам.',
+    report_title: 'Отчёт по событию', lbl_stored_event: 'Сохранённое событие', btn_analyse: 'Полный анализ',
+    login_title: 'BetBot заблокирован',
+    login_note: 'Введите пароль приложения из <code>.env</code> (APP_PASSWORD). Внутри Telegram этот шаг пропускается автоматически.',
+    lbl_password: 'Пароль', btn_unlock: 'Войти',
+    toast_wrong_password: 'Неверный пароль', toast_paper_placed: 'Бумажная ставка размещена',
+    toast_scan_result: 'Value-ставок: {bets}, sure bet: {arbs}',
+    toast_home_away_req: 'Нужно указать хозяев и гостей', toast_odds_req: 'Нужны коэффициенты на хозяев и гостей',
+    toast_odds_saved: 'Коэффициенты сохранены', toast_no_feed: 'Нет доступного автоматического фида', toast_fetched: 'Загружено: {ok}',
+    toast_deleted: 'Удалено', confirm_delete_event: 'Удалить это событие?',
+    toast_add_event_first: 'Сначала добавьте событие с коэффициентами', toast_no_profile: 'Нет профиля',
+    toast_model_works: 'Модель работает', toast_model_failed: 'Ошибка модели', toast_model_set: 'Модель для анализа выбрана',
+    toast_both_teams: 'Нужно указать обе команды', toast_enter_two_odds: 'Введите минимум два коэффициента',
+    toast_no_valid_rows: 'Нет корректных строк', toast_settled: 'Рассчитано',
+    hdr_llm: 'LLM: {name}', hdr_no_llm: 'нет LLM',
+    research_note_capped: 'Исследование ограничено ±0.15 лог-шансов: модель может уточнить цену, но не задать её.',
+    no_profiles_note: 'Файла profiles.json ещё нет. Скопируйте profiles.example.json и добавьте модель.',
+    scan_events_analysed: 'проанализировано событий: {n}',
+    sure_bet: 'Вилочка', note_verify_odds: 'Проверяйте актуальные коэффициенты: лимиты и движение линии убивают большинство таких ставок.',
+    value_bets: 'Value-ставки',
+    empty_no_bets: 'Ни одна ставка не прошла фильтры. Это нормальный результат — рынок может быть просто эффективным.',
+    bundle_mc: 'Монте-Карло по пакету', lbl_mean_pnl: 'Средний PnL', lbl_p5: '5-й процентиль',
+    lbl_p95: '95-й процентиль', lbl_worst_run: 'Худший сценарий', lbl_total_stake: 'Общая ставка',
+    note_mc: 'Никогда не 100%. Здесь предполагается, что каждая ставка имеет оценённую мной вероятность.',
+    lbl_model_p: 'вероятность модели', lbl_market: 'рынок', lbl_stake: 'ставка', lbl_odds: 'коэф.',
+    lbl_confidence: 'уверенность', outcome_home: 'хозяева', outcome_draw: 'ничья', outcome_away: 'гости',
+    btn_paper_bet: 'Бумажная ставка', btn_research: 'Исследование',
+    research_title: 'Исследование', research_asking: 'Запрос к {model} …', research_conf: 'уверенность {p}',
+    research_no_notes: 'Заметок нет.', research_headlines: 'Заголовки, которые увидела модель:', research_none: '(нет)',
+    btn_close: 'Закрыть',
+    events_empty: 'Событий пока нет.<br>Добавьте двух букмекеров на один и тот же матч выше.',
+    events_stored: 'сохранено: {n}', pill_target: 'целевой', no_odds: 'нет коэффициентов',
+    no_history_yet: 'исторических результатов пока нет',
+    data_meta: 'матчей: {n} · с закрывающими коэф.: {w} · лиг: {l}',
+    no_events_stored: 'нет сохранённых событий',
+    collecting: 'Загрузка', toast_collected: '+{added} матчей (всего {total})',
+    ranking: 'Ранжирование', testing: 'Тестирование',
+    ranked_picks: 'Лучшие ставки',
+    ranked_meta: 'матчей в истории: {matches} · проанализировано событий: {events}',
+    empty_no_picks: 'Сейчас нет цен с положительным EV.<br>Пропуск — тоже позиция; рынок может быть просто эффективным.',
+    btn_full_report: 'Полный отчёт',
+    ledger_bets: 'Ставки', ledger_stake: 'ставка {x}', ledger_pnl: 'PnL {x}',
+    ledger_empty: 'Бумажных ставок пока нет. Запустите скан и нажмите «Бумажная ставка».',
+    status_open: 'открыта', status_win: 'выигрыш', status_lose: 'проигрыш', status_void: 'возврат',
+    btn_win: 'Выигрыш', btn_lose: 'Проигрыш', btn_void: 'Возврат',
+    th_feature: 'признак', th_coef: 'коэф.', th_se: 'ст.ош.', th_zt: 'z/t', th_p: 'p',
+    no_history_team: '{name}: нет матчей в истории',
+    team_meta: '{w}В {d}Н {l}П · {ppg} очк/матч · голы {gf}-{ga} · серия {res}{len}',
+    pill_over: 'больше {p}',
+    generated_at: 'сформировано {date}',
+    priced_outcomes: 'Оценённые исходы',
+    th_outcome: 'исход', th_market: 'рынок', th_model: 'модель', th_blend: 'бленд', th_best: 'лучший',
+    th_ev: 'EV', th_stake: 'ставка', th_conf: 'увер.',
+    market_note: 'Рынок очищен от маржи по {refs}; цена — лучшая из {books}. Маржа {over}.',
+    available_books: 'доступным букмекерам', all_books: 'всех букмекеров',
+    regression_model: 'Регрессионная модель', lbl_expected_goals: 'Ожидаемые голы',
+    lbl_poisson_fit: 'Пуассоновская модель', lbl_poisson_fit_val: 'матчей: {n} · pseudo R² {r}',
+    lbl_home_logistic: 'Логистика победы хозяев', lbl_over25: 'Больше 2.5', lbl_btts: 'Обе забьют',
+    details_poisson: 'Коэффициенты Пуассона (голы ~ Elo + форма + отдых + дом)',
+    details_logistic: 'Коэффициенты логистики (победа хозяев / больше 2.5 / обе забьют)',
+    logistic_home: 'победа хозяев', logistic_over25: 'больше 2.5', logistic_btts: 'обе забьют',
+    recent_form: 'Последняя форма',
+    h2h_note: 'Личные встречи ({n}): {hw}-{d}-{aw}, {avg} гола/матч, больше {p}',
+    pattern_tests: 'Проверка паттернов',
+    th_team_pattern: 'команда / паттерн', th_hits: 'попад.', th_rate: 'доля', th_base: 'база', th_z: 'z', th_verdict: 'вердикт',
+    pattern_note: 'z ≥ 2 — отклонение на две сигмы; при множестве проверок часть совпадений случайна. Размер выборки указан не просто так.',
+    verdict_signal: 'сигнал', verdict_lean: 'намёк', verdict_noise: 'шум',
+    technical_title: 'Технически: движение коэффициентов',
+    th_open: 'откр.', th_now: 'сейчас', th_drift: 'дрейф', th_rsi: 'RSI', th_trend: 'тренд',
+    technical_note: 'Снимков: {n}, основной букмекер: {book}. Падение коэффициентов (отрицательный дрейф) означает приток денег на эту сторону; RSI ниже 30 — затянувшееся движение.',
+    no_series: 'нет истории', no_book: '—',
+    trend_up: 'рост', trend_down: 'падение', trend_flat: 'боковик',
+    walkforward: 'Walk-forward бэктест', lbl_bets_matches: 'Ставки / матчи',
+    lbl_roi_ci: 'ROI (95% ДИ)', lbl_brier_skill: 'Brier skill против рынка', lbl_pure_skill: 'Brier skill чистой модели',
+    fitting: 'Считаем регрессию, форму и паттерны…', running_wf: 'Запускаем walk-forward тест…',
+    not_enough_data: 'недостаточно данных',
+    matches_scored: 'Оценено матчей', flat_bets: 'Ставок фикс. суммы',
+    lbl_hit_rate: 'Доля попаданий', lbl_brier_market: 'Brier / рынок',
+    lbl_blended_skill: 'Blended skill', lbl_pure_model_skill: 'Pure-model skill',
+    th_bets: 'ставки', th_hit: 'попад.',
+    model_testing: 'Проверка…', model_ok: 'OK · {model} ответила: «{reply}»', model_failed_prefix: 'Ошибка: {err}',
+    calc_arb_label: 'Десятичные коэффициенты через пробел', calc_check: 'Проверить',
+    sure_bet_pos: 'Вилочка +{p}%', stake_shares: 'доли ставок: {s}',
+    no_sure_bet: 'вилочки нет: сумма вероятностей ≥ 100%',
+    calc_kelly_p: 'Ваша вероятность', calc_kelly_o: 'Десятичный коэффициент', calc_kelly_b: 'Банкролл',
+    calc_kelly_f: 'Доля Келли', calc_size: 'Рассчитать', lbl_full_kelly: 'Полный Келли', lbl_stake2: 'Ставка',
+    calc_sim_label: 'Ставки: вероятность, коэффициент, сумма (по одной в строке)', calc_simulate: 'Симулировать',
+    lbl_mean: 'Среднее', lbl_p5_short: '5-й процентиль', lbl_p95_short: '95-й процентиль',
+    conf_high: 'высокая', conf_medium: 'средняя', conf_low: 'низкая',
+    units_suffix: ''
+  }
+};
+
+function detectLang() {
+  try {
+    const saved = localStorage.getItem('betbot_lang');
+    if (saved === 'ru' || saved === 'en') return saved;
+  } catch(e) {}
+  let code = '';
+  try { code = (tg && tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.language_code) || ''; } catch(e) {}
+  if (!code) code = navigator.language || navigator.userLanguage || 'en';
+  return String(code).toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+let LANG = detectLang();
+
+function T(key, vars) {
+  const db = I18N[LANG] || I18N.en;
+  let s = (db[key] !== undefined) ? db[key] : ((I18N.en[key] !== undefined) ? I18N.en[key] : key);
+  if (vars) {
+    Object.keys(vars).forEach(k => { s = s.split('{' + k + '}').join(String(vars[k])); });
+  }
+  return s;
+}
+
+function applyI18n() {
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = T(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = T(el.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = T(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = T(el.dataset.i18nTitle); });
+  document.querySelectorAll('#langSwitch button').forEach(b => {
+    const on = b.dataset.lang === LANG;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+function setLang(lang) {
+  if (lang !== 'ru' && lang !== 'en') return;
+  if (lang === LANG) return;
+  try { localStorage.setItem('betbot_lang', lang); } catch(e) {}
+  LANG = lang;
+  location.reload();
+}
+
+document.querySelectorAll('#langSwitch button').forEach(b => {
+  b.onclick = () => setLang(b.dataset.lang);
+});
+
+// config.js sets window.BETBOT_API_BASE on the GitHub Pages build; empty = same origin.
+const API_BASE = String(window.BETBOT_API_BASE || '').replace(/\/+$/, '');
+
+const S = {
+  password: localStorage.getItem('betbot_pw') || '',
+  initData: (tg && tg.initData) || '',
+  config: null,
+  lastScan: null,
+  view: 'scan',
+  calc: 'arb',
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = x => (x == null || isNaN(x)) ? '—' : Number(x).toLocaleString(LANG === 'ru' ? 'ru-RU' : 'en-US',{maximumFractionDigits:2});
+const pct = x => (x == null || isNaN(x)) ? '—' : (100*Number(x)).toFixed(1) + '%';
+const signed = x => (x >= 0 ? '+' : '') + money(x);
+const signPct = x => (x >= 0 ? '+' : '') + pct(x);
+const outcomeLabel = o => {
+  const k = 'outcome_' + String(o ?? '').toLowerCase();
+  const v = T(k);
+  return v === k ? String(o ?? '') : v;
+};
+const confLabel = c => {
+  const k = 'conf_' + String(c ?? '').toLowerCase();
+  const v = T(k);
+  return v === k ? String(c ?? '') : v;
+};
+const verdictLabel = v => {
+  const k = 'verdict_' + String(v ?? '').toLowerCase();
+  const tr = T(k);
+  return tr === k ? String(v ?? '') : tr;
+};
+const trendLabel = v => {
+  const k = 'trend_' + String(v ?? '').toLowerCase();
+  const tr = T(k);
+  return tr === k ? String(v ?? '') : tr;
+};
+const statusLabel = s => {
+  const k = 'status_' + String(s ?? '').toLowerCase();
+  const tr = T(k);
+  return tr === k ? String(s ?? '') : tr;
+};
+const fmtDate = ts => new Date(ts * 1000).toLocaleString(LANG === 'ru' ? 'ru-RU' : 'en-US');
+
+function toast(msg) {
+  const el = $('toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(el._h); el._h = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+async function api(path, opts = {}) {
+  const headers = Object.assign({'Content-Type':'application/json'}, opts.headers || {});
+  if (S.password) headers['X-App-Password'] = S.password;
+  if (S.initData) headers['X-Telegram-Init-Data'] = S.initData;
+  const res = await fetch(API_BASE + '/api' + path, Object.assign({}, opts, {headers}));
+  let data = {};
+  try { data = await res.json(); } catch(e) {}
+  if (res.status === 401) { $('login').classList.add('show'); throw new Error('locked'); }
+  if (!res.ok) throw new Error((data && data.detail) ? data.detail : ('HTTP ' + res.status));
+  return data;
+}
+
+async function boot() {
+  applyI18n();
+  try {
+    const h = await fetch(API_BASE + '/api/health').then(r => r.json());
+    if (h.auth_required && !S.password && !S.initData) { $('login').classList.add('show'); }
+    S.config = await api('/config');
+    renderConfig();
+    await Promise.all([loadEvents(), loadLedger(), loadLastScan(), loadAnalysis()]);
+  } catch(e) {
+    if (e.message !== 'locked') console.warn(e);
+  }
+}
+
+$('btnLogin').onclick = async () => {
+  S.password = $('pw').value.trim();
+  try {
+    S.config = await api('/config');
+    localStorage.setItem('betbot_pw', S.password);
+    $('login').classList.remove('show');
+    renderConfig(); await Promise.all([loadEvents(), loadLedger(), loadLastScan(), loadAnalysis()]);
+  } catch(e) { toast(T('toast_wrong_password')); }
+};
+$('pw').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnLogin').click(); });
+
+function renderConfig() {
+  const c = S.config; if (!c) return;
+  $('hdrBank').textContent = money(c.bankroll);
+  $('hdrMode').textContent = (c.llm && c.llm.active) ? T('hdr_llm', {name: c.llm.active}) : T('hdr_no_llm');
+  const sel = $('llmSelect');
+  sel.innerHTML = (c.llm.profiles || []).map(p =>
+    `<option value="${esc(p.name)}" ${p.name===c.llm.active?'selected':''}>${esc(p.name)} — ${esc(p.model)}${p.local?' (local)':''}</option>`).join('');
+  $('llmNote').textContent = (c.llm.profiles || []).length
+    ? T('research_note_capped')
+    : T('no_profiles_note');
+}
+
+// ---- navigation -------------------------------------------------------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  S.view = b.dataset.view;
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('active', x === b));
+  ['scan','events','analysis','ledger','model'].forEach(v => $('view-' + v).hidden = v !== S.view);
+  if (S.view === 'ledger') loadLedger();
+  if (S.view === 'events') loadEvents();
+  if (S.view === 'analysis') loadAnalysis();
+});
+
+// ---- scan -------------------------------------------------------------
+$('btnScan').onclick = async () => {
+  const b = $('btnScan'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('scanning'));
+  try {
+    const res = await api('/scan', {method:'POST', body:'{}'});
+    S.lastScan = res; renderScan(res);
+    toast(T('toast_scan_result', {bets: res.bets.length, arbs: res.arbs.length}));
+  } catch(e) { toast(e.message); }
+  b.disabled = false; b.textContent = T('btn_run_scan');
+};
+
+async function loadLastScan() {
+  try { const res = await api('/scan/last'); if (res && res.bets) { S.lastScan = res; renderScan(res); } } catch(e) {}
+}
+
+function renderScan(res) {
+  $('kpiBets').textContent = res.bets.length;
+  $('kpiArbs').textContent = res.arbs.length;
+  $('kpiP').textContent = res.sim ? Math.round(100 * res.sim.p_profit) + '%' : '—';
+  $('scanMeta').textContent = T('scan_events_analysed', {n: res.analyses.length});
+  const out = [];
+  res.arbs.forEach(a => {
+    const legs = a.arb.legs.map(l => `${esc(outcomeLabel(l.outcome))} @ ${l.odds} <span class="muted">${esc(l.book)}</span> (${pct(l.share)})`).join('<br>');
+    out.push(`<div class="card arb"><div class="spread"><b>${esc(T('sure_bet'))} · ${esc(a.event.label)}</b>
+      <span class="pill ok">+${a.arb.profit_pct.toFixed(2)}%</span></div>
+      <div class="small" style="margin-top:8px">${legs}</div>
+      <div class="note" style="margin-top:8px">${esc(T('note_verify_odds'))}</div></div>`);
+  });
+  if (res.bets.length) {
+    out.push(`<div class="card"><h2>${esc(T('value_bets'))}</h2>${res.bets.map((r, i) => betCard(r, i)).join('')}</div>`);
+  } else {
+    out.push(`<div class="card"><div class="empty">${esc(T('empty_no_bets'))}</div></div>`);
+  }
+  if (res.sim) {
+    const s = res.sim;
+    out.push(`<div class="card"><h2>${esc(T('bundle_mc'))}</h2>
+      <div class="kv"><span>${esc(T('kpi_profit'))}</span><b>${Math.round(100*s.p_profit)}%</b></div>
+      <div class="kv"><span>${esc(T('lbl_mean_pnl'))}</span><b class="${s.mean_pnl>=0?'pos':'neg'}">${signed(s.mean_pnl)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_p5'))}</span><b class="neg">${signed(s.p5)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_p95'))}</span><b class="pos">${signed(s.p95)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_worst_run'))}</span><b class="neg">${signed(s.worst)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_total_stake'))}</span><b>${money(s.total_stake)}</b></div>
+      <div class="note" style="margin-top:8px">${esc(T('note_mc'))}</div></div>`);
+  }
+  $('scanBody').innerHTML = out.join('');
+  document.querySelectorAll('[data-paper]').forEach(b => b.onclick = () => paper(Number(b.dataset.paper)));
+  document.querySelectorAll('[data-research]').forEach(b => b.onclick = () => openResearch(b.dataset.research));
+}
+
+function betCard(r, i) {
+  return `<div class="bet">
+    <div class="top"><div><div class="ev">${esc(r.event)}</div>
+      <div class="meta">${esc(outcomeLabel(r.outcome))} @ ${r.odds} · ${esc(r.book)}</div></div>
+      <span class="pill ${r.ev>0?'ok':'bad'}">EV ${signPct(r.ev)}</span></div>
+    <div class="stats">
+      <div><span>${esc(T('lbl_model_p'))}</span><b>${pct(r.p)}</b></div>
+      <div><span>${esc(T('lbl_market'))}</span><b>${pct(r.market_p)}</b></div>
+      <div><span>${esc(T('lbl_stake'))}</span><b>${money(r.stake)}</b></div>
+      <div><span>${esc(T('lbl_odds'))}</span><b>${r.odds}</b></div>
+    </div>
+    <div class="row" style="margin-top:9px">
+      <button class="primary sm" data-paper="${i}" style="flex:1">${esc(T('btn_paper_bet'))}</button>
+      <button class="ghost sm" data-research="${esc(r.event_id)}" style="flex:1">${esc(T('btn_research'))}</button>
+    </div>
+  </div>`;
+}
+
+async function paper(i) {
+  const r = S.lastScan.bets[i]; if (!r) return;
+  try {
+    await api('/bets', {method:'POST', body: JSON.stringify({
+      event_id: r.event_id, outcome: r.outcome, odds: r.odds, stake: r.stake || 10,
+      p: r.p, book: r.book })});
+    toast(T('toast_paper_placed')); loadLedger();
+  } catch(e) { toast(e.message); }
+}
+
+// ---- research ---------------------------------------------------------
+async function openResearch(eventId) {
+  const modal = $('modal'), body = $('modalBody');
+  body.innerHTML = `<h3>${esc(T('research_title'))}</h3><div class="note"><span class="spinner"></span>${esc(T('research_asking', {model: (S.config.llm||{}).active || 'the model'}))}</div>`;
+  modal.classList.add('show');
+  try {
+    const p = (S.config.llm.profiles.find(x => x.name === S.config.llm.active) || {});
+    const res = await api(`/events/${encodeURIComponent(eventId)}/research`, {method:'POST',
+      body: JSON.stringify({profile: p.name || null, use_news: true})});
+    const before = {}; (res.before.rows||[]).forEach(r => before[r.outcome] = r.p);
+    const after = {}; (res.after ? res.after.rows : []).forEach(r => after[r.outcome] = r.p);
+    body.innerHTML = `<h3>${esc(res.event.label)}</h3>
+      <div class="small muted">${esc(res.profile)} · ${esc(T('research_conf', {p: pct(res.confidence)}))}</div>
+      <div class="kv"><span>${esc(outcomeLabel('home'))}</span><b>${pct(before.home)} → ${pct(after.home)}</b></div>
+      <div class="kv"><span>${esc(outcomeLabel('draw'))}</span><b>${pct(before.draw)} → ${pct(after.draw)}</b></div>
+      <div class="kv"><span>${esc(outcomeLabel('away'))}</span><b>${pct(before.away)} → ${pct(after.away)}</b></div>
+      <div style="margin-top:12px" class="small">${(res.notes||[]).map(n => '• ' + esc(n)).join('<br>') || '<span class="muted">' + esc(T('research_no_notes')) + '</span>'}</div>
+      <div class="note" style="margin-top:12px">${esc(T('research_headlines'))}</div>
+      <div class="note" style="white-space:pre-wrap;max-height:160px;overflow:auto">${esc(res.context || T('research_none'))}</div>
+      <button class="ghost" style="width:100%;margin-top:14px" onclick="document.getElementById('modal').classList.remove('show')">${esc(T('btn_close'))}</button>`;
+  } catch(e) {
+    body.innerHTML = `<h3>${esc(T('research_title'))}</h3><div class="neg">${esc(e.message)}</div>
+      <button class="ghost" style="width:100%;margin-top:14px" onclick="document.getElementById('modal').classList.remove('show')">${esc(T('btn_close'))}</button>`;
+  }
+}
+
+// ---- events -----------------------------------------------------------
+async function loadEvents() {
+  try {
+    const res = await api('/events');
+    const evs = res.events || [];
+    if (!evs.length) {
+      $('eventsBody').innerHTML = `<div class="card"><div class="empty">${T('events_empty')}</div></div>`;
+      return;
+    }
+    $('eventsBody').innerHTML = `<div class="card"><h2>${esc(T('events_stored', {n: evs.length}))}</h2>${evs.map(e => {
+      const prices = Object.entries(e.books).map(([b,o]) =>
+        `<div class="kv"><span>${esc(b)}</span><b>${['home','draw','away'].filter(k=>o[k]).map(k=>o[k].toFixed(2)).join(' / ')}</b></div>`).join('');
+      return `<div class="bet"><div class="top"><div><div class="ev">${esc(e.label)}</div>
+        <div class="meta">${esc(e.league || e.sport)} ${e.is_target?'<span class="pill ok">'+esc(T('pill_target'))+'</span>':''}</div></div>
+        <button class="danger sm" data-del="${esc(e.id)}">✕</button></div>
+        <div style="margin-top:8px">${prices || '<span class="muted small">'+esc(T('no_odds'))+'</span>'}</div></div>`;
+    }).join('')}</div>`;
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      if (!confirm(T('confirm_delete_event'))) return;
+      try { await api('/events/' + encodeURIComponent(b.dataset.del), {method:'DELETE'}); loadEvents(); toast(T('toast_deleted')); }
+      catch(e) { toast(e.message); }
+    });
+  } catch(e) { $('eventsBody').innerHTML = `<div class="card"><div class="empty">${esc(e.message)}</div></div>`; }
+}
+
+$('btnAdd').onclick = async () => {
+  const home = $('fHome').value.trim(), away = $('fAway').value.trim();
+  const book = ($('fBook').value.trim() || 'manual').toLowerCase();
+  if (!home || !away) return toast(T('toast_home_away_req'));
+  const nums = ['fOh','fOd','fOa'].map(id => parseFloat(String($(id).value).replace(',', '.')));
+  if (!nums[0] || !nums[2]) return toast(T('toast_odds_req'));
+  try {
+    await api('/events', {method:'POST', body: JSON.stringify({
+      home, away, league: $('fLeague').value.trim(), sport: 'football',
+      odds: [{book, home: nums[0], draw: nums[1] || null, away: nums[2]}]})});
+    $('fOh').value = $('fOd').value = $('fOa').value = '';
+    toast(T('toast_odds_saved')); loadEvents();
+  } catch(e) { toast(e.message); }
+};
+
+$('btnRefreshFeeds').onclick = async () => {
+  const b = $('btnRefreshFeeds'); b.disabled = true; b.textContent = '…';
+  try {
+    const res = await api('/feeds/refresh', {method:'POST'});
+    const ok = (res.feeds||[]).filter(f => f.ok && f.events).map(f => `${f.name}: ${f.events}`).join(', ');
+    const bad = (res.feeds||[]).filter(f => !f.ok).map(f => `${f.name}: ${f.error}`).join(' · ');
+    toast(ok ? T('toast_fetched', {ok}) : T('toast_no_feed'));
+    if (bad) console.warn(bad);
+    loadEvents();
+  } catch(e) { toast(e.message); }
+  b.disabled = false; b.textContent = T('btn_refresh_feeds');
+};
+
+// ---- ledger -----------------------------------------------------------
+async function loadLedger() {
+  try {
+    const [l, s] = await Promise.all([api('/ledger?limit=60'), api('/stats')]);
+    const b = l.bankroll;
+    $('lBal').textContent = money(b.balance); $('lIn').textContent = money(b.in_play); $('lFree').textContent = money(b.free);
+    $('hdrBank').textContent = money(b.balance);
+    $('sRoi').innerHTML = `<span class="${s.roi>=0?'pos':'neg'}">${signPct(s.roi)}</span>`;
+    $('sWin').textContent = pct(s.win_rate) + ` (${s.wins}/${s.settled})`;
+    $('sPnl').innerHTML = `<span class="${s.pnl>=0?'pos':'neg'}">${signed(s.pnl)}</span>`;
+    $('sMdd').textContent = money(s.max_drawdown);
+    $('sCi').textContent = s.pnl_95ci && s.pnl_95ci.n ? `[${signed(s.pnl_95ci.lo)}, ${signed(s.pnl_95ci.hi)}]` : T('not_enough_data');
+    const bets = l.bets || [];
+    $('ledgerBody').innerHTML = bets.length ? `<div class="card"><h2>${esc(T('ledger_bets'))}</h2>${bets.map(x => `
+      <div class="bet"><div class="top"><div><div class="ev">#${x.id} ${esc(x.event)}</div>
+        <div class="meta">${esc(outcomeLabel(x.outcome))} @ ${x.odds} · ${esc(x.book)} · ${esc(T('ledger_stake', {x: money(x.stake)}))}</div></div>
+        <span class="pill ${x.status==='win'?'ok':x.status==='lose'?'bad':''}">${esc(statusLabel(x.status))}</span></div>
+      ${x.status==='open' ? `<div class="row" style="margin-top:9px">
+        <button class="primary sm" data-settle="${x.id}|win" style="flex:1">${esc(T('btn_win'))}</button>
+        <button class="danger sm" data-settle="${x.id}|lose" style="flex:1">${esc(T('btn_lose'))}</button>
+        <button class="ghost sm" data-settle="${x.id}|void" style="flex:1">${esc(T('btn_void'))}</button></div>`
+      : `<div class="small ${x.pnl>=0?'pos':'neg'}" style="margin-top:6px">${esc(T('ledger_pnl', {x: signed(x.pnl)}))}</div>`}</div>`).join('')}</div>`
+      : `<div class="card"><div class="empty">${esc(T('ledger_empty'))}</div></div>`;
+    document.querySelectorAll('[data-settle]').forEach(btn => btn.onclick = async () => {
+      const [id, result] = btn.dataset.settle.split('|');
+      try { await api(`/bets/${id}/settle`, {method:'POST', body: JSON.stringify({result})}); toast(T('toast_settled')); loadLedger(); }
+      catch(e) { toast(e.message); }
+    });
+  } catch(e) { console.warn(e); }
+}
+
+// ---- analysis lab -----------------------------------------------------
+async function apiText(path) {
+  const headers = {};
+  if (S.password) headers['X-App-Password'] = S.password;
+  if (S.initData) headers['X-Telegram-Init-Data'] = S.initData;
+  const res = await fetch(API_BASE + '/api' + path, {headers});
+  if (res.status === 401) { $('login').classList.add('show'); throw new Error('locked'); }
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.text();
+}
+
+const fmt = (x, d = 3) => (x == null || isNaN(x)) ? '—' : Number(x).toFixed(d);
+const cls = x => x > 0 ? 'pos' : x < 0 ? 'neg' : '';
+
+async function loadAnalysis() {
+  try {
+    const d = await api('/data');
+    S.data = d;
+    $('dataMeta').textContent = d.results
+      ? T('data_meta', {n: d.results, w: d.with_closing_odds, l: d.leagues.length})
+      : T('no_history_yet');
+    const ev = await api('/events');
+    const sel = $('analysisEvent'), cur = sel.value;
+    sel.innerHTML = (ev.events || []).map(e =>
+      `<option value="${esc(e.id)}">${esc(e.label)}${e.league ? ' · ' + esc(e.league) : ''}</option>`).join('')
+      || `<option value="">${esc(T('no_events_stored'))}</option>`;
+    if (cur) sel.value = cur;
+  } catch (e) { if (e.message !== 'locked') console.warn(e); }
+}
+
+$('btnCollect').onclick = async () => {
+  const b = $('btnCollect');
+  b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('collecting'));
+  try {
+    const res = await api('/data/collect', {method: 'POST', body: JSON.stringify({
+      source: 'football-data', leagues: ['E0', 'D1', 'SP1', 'I1', 'F1'],
+      seasons: ['2627', '2526'], timeout: 40 })});
+    toast(T('toast_collected', {added: res.added, total: res.stored_total}));
+    await loadAnalysis();
+  } catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = T('btn_collect');
+};
+
+$('btnTop').onclick = async () => {
+  const b = $('btnTop');
+  b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('ranking'));
+  try { renderTop(await api('/top?limit=8')); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = T('btn_top');
+};
+
+$('btnBt').onclick = async () => {
+  const b = $('btnBt');
+  b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('testing'));
+  try { await renderBacktest(); }
+  catch (e) { toast(e.message); }
+  b.disabled = false; b.textContent = T('btn_bt');
+};
+
+$('btnAnalyse').onclick = () => {
+  const id = $('analysisEvent').value;
+  if (!id) return toast(T('toast_add_event_first'));
+  runAnalysis(id);
+};
+
+function renderTop(res) {
+  const out = [`<div class="card"><h2>${esc(T('ranked_picks'))}</h2>
+    <div class="note">${esc(res.conclusions[0] || '')}</div>
+    <div class="small muted" style="margin-top:6px">${esc(T('ranked_meta', {matches: res.matches_in_history, events: res.events_analysed}))}</div></div>`];
+  if (!res.picks.length) {
+    out.push(`<div class="card"><div class="empty">${T('empty_no_picks')}</div></div>`);
+  }
+  res.picks.forEach(p => {
+    out.push(`<div class="bet">
+      <div class="top"><div><div class="ev">${esc(p.event.home)} - ${esc(p.event.away)}</div>
+        <div class="meta">${esc(outcomeLabel(p.outcome))} @ ${p.odds} · ${esc(p.book)}</div></div>
+        <span class="pill ok">EV ${signPct(p.ev)}</span></div>
+      <div class="stats">
+        <div><span>${esc(T('lbl_model_p'))}</span><b>${pct(p.p)}</b></div>
+        <div><span>${esc(T('lbl_market'))}</span><b>${pct(p.market_p)}</b></div>
+        <div><span>${esc(T('lbl_stake'))}</span><b>${money(p.stake)}</b></div>
+        <div><span>${esc(T('lbl_confidence'))}</span><b>${esc(confLabel(p.confidence_label))}</b></div>
+      </div>
+      <div class="note" style="margin-top:8px">${esc(p.reason)}</div>
+      <button class="ghost sm" data-report="${esc(p.event.id)}" style="width:100%;margin-top:9px">${esc(T('btn_full_report'))}</button>
+    </div>`);
+  });
+  $('topBody').innerHTML = out.join('');
+  document.querySelectorAll('[data-report]').forEach(b => b.onclick = () => runAnalysis(b.dataset.report));
+}
+
+function coefTable(reg) {
+  if (!reg || !reg.names) return '';
+  return `<table class="tbl"><tr><th>${esc(T('th_feature'))}</th><th>${esc(T('th_coef'))}</th><th>${esc(T('th_se'))}</th><th>${esc(T('th_zt'))}</th><th>${esc(T('th_p'))}</th></tr>` +
+    reg.names.map((n, i) => `<tr><td>${esc(n)}</td><td>${fmt(reg.beta[i])}</td>
+      <td>${fmt(reg.se[i])}</td><td>${fmt((reg.z || reg.t || [])[i], 2)}</td>
+      <td class="${(reg.p[i] < 0.05) ? 'pos' : 'muted'}">${fmt(reg.p[i], 4)}</td></tr>`).join('') + '</table>';
+}
+
+function teamCard(name, t) {
+  if (!t || !t.n) return `<div class="bet"><div class="meta">${esc(T('no_history_team', {name}))}</div></div>`;
+  const form = (t.results || []).map(x => `<span class="formp ${x.result}" title="${esc(x.score)} v ${esc(x.opponent)}">${x.result}</span>`).join('');
+  return `<div class="bet"><div class="top"><div><div class="ev">${esc(name)}</div>
+    <div class="meta">${esc(T('team_meta', {w: t.wins, d: t.draws, l: t.losses, ppg: t.ppg.toFixed(2), gf: t.gf, ga: t.ga, res: t.streak.result, len: t.streak.length}))}</div></div>
+    <span class="pill">${esc(T('pill_over', {p: pct(t.over25)}))}</span></div>
+    <div style="margin-top:8px">${form}</div></div>`;
+}
+
+function renderReport(r) {
+  const out = [];
+  out.push(`<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(r.event.home)} - ${esc(r.event.away)}</h2>
+    <div class="small muted">${esc(r.event.league || '')} · ${esc(T('generated_at', {date: fmtDate(r.generated)}))}</div></div>
+    <span class="pill">${esc(r.event.id)}</span></div>
+    <div style="margin-top:10px">${r.conclusions.map(c => `<div class="note" style="margin:7px 0">• ${esc(c)}</div>`).join('')}</div></div>`);
+
+  if (r.outcomes && r.outcomes.length) {
+    const rows = r.outcomes.map(o => `<tr><td><b>${esc(outcomeLabel(o.outcome))}</b></td>
+      <td>${pct(o.market_p)}</td>
+      <td>${o.model_p == null ? '—' : pct(o.model_p)}${o.ci ? `<div class="muted" style="font-size:10px">${pct(o.ci[0])}–${pct(o.ci[1])}</div>` : ''}</td>
+      <td>${pct(o.p)}</td>
+      <td>${o.best_odds.toFixed(2)}<div class="muted" style="font-size:10px">${esc(o.book)}</div></td>
+      <td class="${cls(o.ev)}">${signPct(o.ev)}</td>
+      <td>${money(o.stake)}</td>
+      <td><span class="pill ${o.confidence_label === 'high' ? 'ok' : o.confidence_label === 'low' ? 'bad' : 'warn'}">${esc(confLabel(o.confidence_label))}</span></td></tr>`).join('');
+    out.push(`<div class="card"><h2>${esc(T('priced_outcomes'))}</h2>
+      <table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_market'))}</th><th>${esc(T('th_model'))}</th><th>${esc(T('th_blend'))}</th><th>${esc(T('th_best'))}</th><th>${esc(T('th_ev'))}</th><th>${esc(T('th_stake'))}</th><th>${esc(T('th_conf'))}</th></tr>${rows}</table>
+      <div class="note" style="margin-top:8px">${esc(T('market_note', {
+        refs: (r.market.ref_books || []).join(', ') || T('available_books'),
+        books: (r.market.price_books || []).join(', ') || T('all_books'),
+        over: pct(r.market.overround)
+      }))}</div></div>`);
+  }
+
+  if (r.model) {
+    const m = r.model;
+    out.push(`<div class="card"><h2>${esc(T('regression_model'))}</h2>
+      <div class="kv"><span>${esc(T('lbl_expected_goals'))}</span><b>${m.expected_goals.home.toFixed(2)} : ${m.expected_goals.away.toFixed(2)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_poisson_fit'))}</span><b>${esc(T('lbl_poisson_fit_val', {n: m.train, r: fmt(m.regression.poisson.pseudo_r2)}))}</b></div>
+      <div class="kv"><span>${esc(T('lbl_home_logistic'))}</span><b>AUC ${fmt(m.binary.home_win ? m.binary.home_win.auc : null)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_over25'))}</span><b>${pct(m.probs['over2.5'])}</b></div>
+      <div class="kv"><span>${esc(T('lbl_btts'))}</span><b>${pct(m.probs.btts)}</b></div>
+      <details><summary>${esc(T('details_poisson'))}</summary>${coefTable(m.regression.poisson)}</details>
+      <details><summary>${esc(T('details_logistic'))}</summary>
+        ${m.regression.logistic.home_win ? '<div class="small muted">' + esc(T('logistic_home')) + '</div>' + coefTable(m.regression.logistic.home_win) : ''}
+        ${m.regression.logistic.over25 ? '<div class="small muted">' + esc(T('logistic_over25')) + '</div>' + coefTable(m.regression.logistic.over25) : ''}
+        ${m.regression.logistic.btts ? '<div class="small muted">' + esc(T('logistic_btts')) + '</div>' + coefTable(m.regression.logistic.btts) : ''}
+      </details></div>`);
+  }
+
+  out.push(`<div class="card"><h2>${esc(T('recent_form'))}</h2>${teamCard(r.event.home, r.team.home)}${teamCard(r.event.away, r.team.away)}` +
+    (r.h2h && r.h2h.n ? `<div class="small muted" style="margin-top:8px">${esc(T('h2h_note', {n: r.h2h.n, hw: r.h2h.home_wins, d: r.h2h.draws, aw: r.h2h.away_wins, avg: r.h2h.avg_goals.toFixed(2), p: pct(r.h2h.over25)}))}</div>` : '') + `</div>`);
+
+  if (r.patterns && r.patterns.length) {
+    const rows = r.patterns.slice(0, 10).map(p => `<tr><td>${esc(p.team)}<div class="muted" style="font-size:10px">${esc(p.name)}</div></td>
+      <td>${p.hits}/${p.n}</td><td>${pct(p.rate)}</td><td>${pct(p.baseline)}</td>
+      <td class="${Math.abs(p.z) >= 2 ? 'pos' : ''}">${p.z.toFixed(2)}</td>
+      <td><span class="pill ${p.verdict === 'signal' ? 'ok' : p.verdict === 'lean' ? 'warn' : ''}">${esc(verdictLabel(p.verdict))}</span></td></tr>`).join('');
+    out.push(`<div class="card"><h2>${esc(T('pattern_tests'))}</h2>
+      <table class="tbl"><tr><th>${esc(T('th_team_pattern'))}</th><th>${esc(T('th_hits'))}</th><th>${esc(T('th_rate'))}</th><th>${esc(T('th_base'))}</th><th>${esc(T('th_z'))}</th><th>${esc(T('th_verdict'))}</th></tr>${rows}</table>
+      <div class="note" style="margin-top:8px">${esc(T('pattern_note'))}</div></div>`);
+  }
+
+  if (r.technical && r.technical.available) {
+    const rows = Object.entries(r.technical.outcomes).map(([k, v]) => `<tr><td>${esc(outcomeLabel(k))}</td>
+      <td>${v.open.toFixed(2)}</td><td>${v.current.toFixed(2)}</td>
+      <td class="${cls(-v.drift_pct)}">${v.drift_pct.toFixed(1)}%</td>
+      <td>${v.rsi.toFixed(0)}</td><td>${esc(trendLabel(v.trend))}</td></tr>`).join('');
+    out.push(`<div class="card"><h2>${esc(T('technical_title'))}</h2>
+      <table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_open'))}</th><th>${esc(T('th_now'))}</th><th>${esc(T('th_drift'))}</th><th>${esc(T('th_rsi'))}</th><th>${esc(T('th_trend'))}</th></tr>${rows}</table>
+      <div class="note" style="margin-top:8px">${esc(T('technical_note', {n: r.technical.snapshots, book: r.technical.primary_book || T('no_book')}))}</div></div>`);
+  } else {
+    out.push(`<div class="card"><h2>${esc(T('technical_title'))}</h2><div class="empty">${esc((r.technical && r.technical.reason) || T('no_series'))}</div></div>`);
+  }
+
+  if (r.backtest && r.backtest.available) {
+    const b = r.backtest;
+    out.push(`<div class="card"><h2>${esc(T('walkforward'))}</h2>
+      <div class="kv"><span>${esc(T('lbl_bets_matches'))}</span><b>${b.bets} / ${b.matches}</b></div>
+      <div class="kv"><span>${esc(T('lbl_roi_ci'))}</span><b class="${cls(b.roi)}">${signPct(b.roi)} <span class="muted">[${signPct(b.roi_ci[0])}, ${signPct(b.roi_ci[1])}]</span></b></div>
+      <div class="kv"><span>${esc(T('lbl_brier_skill'))}</span><b class="${cls(b.skill_brier)}">${b.skill_brier >= 0 ? '+' : ''}${b.skill_brier.toFixed(3)}</b></div>
+      <div class="kv"><span>${esc(T('lbl_pure_skill'))}</span><b class="${cls(b.skill_model)}">${b.skill_model >= 0 ? '+' : ''}${b.skill_model.toFixed(3)}</b></div>
+      <div class="note" style="margin-top:8px">${esc(b.note)}</div></div>`);
+  }
+
+  $('reportBody').innerHTML = out.join('');
+}
+
+async function runAnalysis(id) {
+  $('reportBody').innerHTML = `<div class="card"><span class="spinner"></span>${esc(T('fitting'))}</div>`;
+  $('chartBody').innerHTML = '';
+  try {
+    const r = await api('/analysis/' + encodeURIComponent(id));
+    renderReport(r);
+    try {
+      const svg = await apiText('/charts/' + encodeURIComponent(id) + '.svg');
+      $('chartBody').innerHTML = `<div class="chart">${svg}</div>`;
+    } catch (e) { console.warn(e); }
+  } catch (e) {
+    $('reportBody').innerHTML = `<div class="card"><div class="neg">${esc(e.message)}</div></div>`;
+  }
+}
+
+async function renderBacktest() {
+  $('btBody').innerHTML = `<div class="card"><span class="spinner"></span>${esc(T('running_wf'))}</div>`;
+  const b = await api('/backtest');
+  if (!b.available) {
+    $('btBody').innerHTML = `<div class="card"><div class="empty">${esc(b.reason || T('not_enough_data'))}</div></div>`;
+    return;
+  }
+  const by = Object.entries(b.by_outcome || {}).map(([k, v]) =>
+    `<tr><td>${esc(outcomeLabel(k))}</td><td>${v.n}</td><td class="${cls(v.roi)}">${signPct(v.roi)}</td><td>${pct(v.hit)}</td></tr>`).join('');
+  $('btBody').innerHTML = `<div class="card"><h2>${esc(T('walkforward'))}</h2>
+    <div class="kv"><span>${esc(T('matches_scored'))}</span><b>${b.matches}</b></div>
+    <div class="kv"><span>${esc(T('flat_bets'))}</span><b>${b.bets}</b></div>
+    <div class="kv"><span>${esc(T('lbl_roi'))}</span><b class="${cls(b.roi)}">${signPct(b.roi)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_roi_ci'))}</span><b>[${signPct(b.roi_ci[0])}, ${signPct(b.roi_ci[1])}]</b></div>
+    <div class="kv"><span>${esc(T('lbl_hit_rate'))}</span><b>${pct(b.hit_rate)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_brier_market'))}</span><b>${b.brier.toFixed(4)} / ${b.market_brier.toFixed(4)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_blended_skill'))}</span><b class="${cls(b.skill_brier)}">${b.skill_brier >= 0 ? '+' : ''}${b.skill_brier.toFixed(3)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_pure_model_skill'))}</span><b class="${cls(b.skill_model)}">${b.skill_model >= 0 ? '+' : ''}${b.skill_model.toFixed(3)}</b></div>
+    <table class="tbl" style="margin-top:10px"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_bets'))}</th><th>ROI</th><th>${esc(T('th_hit'))}</th></tr>${by}</table>
+    <div class="note" style="margin-top:8px">${esc(b.note || '')}</div>
+    <div class="chart" id="btChart"></div></div>`;
+  try {
+    const svg = await apiText('/charts/backtest.svg');
+    $('btChart').innerHTML = svg;
+  } catch (e) { console.warn(e); }
+}
+
+// ---- models -----------------------------------------------------------
+$('btnLlmTest').onclick = async () => {
+  const name = $('llmSelect').value; if (!name) return toast(T('toast_no_profile'));
+  const b = $('btnLlmTest'); b.disabled = true; b.textContent = T('model_testing');
+  try { const r = await api(`/llm/${encodeURIComponent(name)}/test`, {method:'POST'});
+    $('llmNote').textContent = T('model_ok', {model: r.model, reply: r.reply}); toast(T('toast_model_works')); }
+  catch(e) { $('llmNote').textContent = T('model_failed_prefix', {err: e.message}); toast(T('toast_model_failed')); }
+  b.disabled = false; b.textContent = T('btn_llm_test');
+};
+$('btnLlmSave').onclick = async () => {
+  const name = $('llmSelect').value;
+  try { await api('/llm/select?name=' + encodeURIComponent(name), {method:'POST'});
+    S.config.llm.active = name; $('hdrMode').textContent = T('hdr_llm', {name}); toast(T('toast_model_set')); }
+  catch(e) { toast(e.message); }
+};
+$('btnPredict').onclick = async () => {
+  const home = $('pHome').value.trim(), away = $('pAway').value.trim();
+  if (!home || !away) return toast(T('toast_both_teams'));
+  try {
+    const r = await api('/predict', {method:'POST', body: JSON.stringify({home, away})});
+    $('predictOut').innerHTML = `<div class="kv"><span>${esc(T('predict_xg'))}</span><b>${r.expected_goals.home} : ${r.expected_goals.away}</b></div>
+      <div class="kv"><span>${esc(T('predict_home'))}</span><b>${pct(r.probabilities.home)} · ${esc(T('predict_fair'))} ${r.fair_odds.home}</b></div>
+      <div class="kv"><span>${esc(T('predict_draw'))}</span><b>${pct(r.probabilities.draw)} · ${esc(T('predict_fair'))} ${r.fair_odds.draw}</b></div>
+      <div class="kv"><span>${esc(T('predict_away'))}</span><b>${pct(r.probabilities.away)} · ${esc(T('predict_fair'))} ${r.fair_odds.away}</b></div>`;
+  } catch(e) { $('predictOut').innerHTML = `<span class="neg">${esc(e.message)}</span>`; }
+};
+
+document.querySelectorAll('[data-calc]').forEach(b => b.onclick = () => {
+  S.calc = b.dataset.calc;
+  document.querySelectorAll('[data-calc]').forEach(x => x.classList.toggle('on', x === b));
+  renderCalc();
+});
+
+function renderCalc() {
+  if (S.calc === 'arb') {
+    $('calcBody').innerHTML = `<div class="field"><label>${esc(T('calc_arb_label'))}</label>
+      <input id="cArb" placeholder="2.40 3.60 3.50"></div>
+      <button class="primary" id="cArbGo" style="width:100%">${esc(T('calc_check'))}</button><div id="cArbOut" class="small" style="margin-top:9px"></div>`;
+    $('cArbGo').onclick = async () => {
+      const odds = $('cArb').value.split(/[\s,]+/).map(Number).filter(x => x > 1);
+      if (odds.length < 2) return toast(T('toast_enter_two_odds'));
+      try { const r = await api('/arbitrage', {method:'POST', body: JSON.stringify({odds})});
+        $('cArbOut').innerHTML = r.arb
+          ? `<span class="pos">${esc(T('sure_bet_pos', {p: r.arb.profit_pct.toFixed(2)}))}</span><br>${esc(T('stake_shares', {s: r.arb.stake_shares.map(x=>pct(x)).join(' / ')}))}`
+          : `<span class="muted">${esc(T('no_sure_bet'))} (${pct(r.overround)})</span>`;
+      } catch(e) { toast(e.message); }
+    };
+  } else if (S.calc === 'kelly') {
+    $('calcBody').innerHTML = `<div class="grid2"><div class="field"><label>${esc(T('calc_kelly_p'))}</label><input id="cP" value="0.55"></div>
+      <div class="field"><label>${esc(T('calc_kelly_o'))}</label><input id="cO" value="2.10"></div></div>
+      <div class="field"><label>${esc(T('calc_kelly_b'))}</label><input id="cB" value="1000"></div>
+      <div class="field"><label>${esc(T('calc_kelly_f'))}</label><input id="cF" value="0.25"></div>
+      <button class="primary" id="cKGo" style="width:100%">${esc(T('calc_size'))}</button><div id="cKOut" class="small" style="margin-top:9px"></div>`;
+    $('cKGo').onclick = async () => {
+      try { const r = await api('/kelly', {method:'POST', body: JSON.stringify({
+          p: +$('cP').value, odds: +$('cO').value, bankroll: +$('cB').value, fraction: +$('cF').value })});
+        $('cKOut').innerHTML = `<div class="kv"><span>EV</span><b class="${r.ev>=0?'pos':'neg'}">${signPct(r.ev)}</b></div>
+          <div class="kv"><span>${esc(T('lbl_full_kelly'))}</span><b>${pct(r.full_kelly)}</b></div>
+          <div class="kv"><span>${esc(T('lbl_stake2'))}</span><b>${money(r.stake)}</b></div>`;
+      } catch(e) { toast(e.message); }
+    };
+  } else {
+    $('calcBody').innerHTML = `<div class="field"><label>${esc(T('calc_sim_label'))}</label>
+      <textarea id="cSim" rows="4">0.55, 2.10, 30
+0.60, 1.90, 25
+0.48, 2.30, 20</textarea></div>
+      <button class="primary" id="cSimGo" style="width:100%">${esc(T('calc_simulate'))}</button><div id="cSimOut" class="small" style="margin-top:9px"></div>`;
+    $('cSimGo').onclick = async () => {
+      const bets = $('cSim').value.split('\n').map(l => l.split(/[,;\s]+/).map(Number))
+        .filter(a => a.length >= 3 && a.every(x => !isNaN(x)))
+        .map(([p, odds, stake]) => ({p, odds, stake}));
+      if (!bets.length) return toast(T('toast_no_valid_rows'));
+      try { const r = await api('/simulate', {method:'POST', body: JSON.stringify({bets, n: 20000})});
+        $('cSimOut').innerHTML = `<div class="kv"><span>${esc(T('kpi_profit'))}</span><b>${Math.round(100*r.p_profit)}%</b></div>
+          <div class="kv"><span>${esc(T('lbl_mean'))}</span><b class="${r.mean_pnl>=0?'pos':'neg'}">${signed(r.mean_pnl)}</b></div>
+          <div class="kv"><span>${esc(T('lbl_p5_short'))}</span><b class="neg">${signed(r.p5)}</b></div>
+          <div class="kv"><span>${esc(T('lbl_p95_short'))}</span><b class="pos">${signed(r.p95)}</b></div>`;
+      } catch(e) { toast(e.message); }
+    };
+  }
+}
+
+applyI18n();
+renderCalc();
+boot();
+</script>
+</body>
+</html>

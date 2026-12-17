@@ -1,0 +1,15 @@
+.env
+.env.*
+deploy.env
+.git
+.gitignore
+data/
+*.db
+*.db-wal
+*.db-shm
+__pycache__/
+.pytest_cache/
+.venv/
+*.tgz
+tests/
+deploy/
