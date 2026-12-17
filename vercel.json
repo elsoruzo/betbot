@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "app.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{tests/**,deploy/**,Dockerfile,docker-compose.yml,.dockerignore,.gitignore,README.md}"
+    }
+  }
+}

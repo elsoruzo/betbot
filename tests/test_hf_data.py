@@ -115,6 +115,45 @@ def test_backup_upload_deduplicates_unchanged_content(tmp_path, monkeypatch):
     assert len(uploads) == 2
 
 
+def test_sync_backup_uploads_inside_request(tmp_path, monkeypatch):
+    store = tmp_path / "events.db"
+    ledger = tmp_path / "ledger.db"
+    _make_db(store, "events", "v1")
+    _make_db(ledger, "bets", "v1")
+    monkeypatch.setenv("HF_DATA_REPO", "user/data")
+    monkeypatch.setenv("HF_TOKEN", "test-token")
+    monkeypatch.setenv("HF_SYNC_BACKUP", "1")
+    uploads = []
+
+    class FakeApi:
+        def __init__(self, token=None):
+            pass
+
+        def upload_file(self, **kwargs):
+            uploads.append(kwargs)
+
+        def super_squash_history(self, **kwargs):
+            pass
+
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "HfApi", FakeApi)
+    worker = hf_data.start_backup_thread(str(store), str(ledger))
+    assert worker is not None
+    assert not worker.is_alive()
+    try:
+        hf_data.request_backup()
+        assert len(uploads) == 1
+        hf_data.request_backup()
+        assert len(uploads) == 1
+        _make_db(store, "events", "v2")
+        hf_data.request_backup()
+        assert len(uploads) == 2
+        hf_data.stop_backup_thread(worker)
+        assert len(uploads) == 2
+    finally:
+        hf_data.stop_backup_thread(worker)
+
+
 def test_disabled_without_env(monkeypatch):
     monkeypatch.delenv("HF_DATA_REPO", raising=False)
     monkeypatch.delenv("HF_TOKEN", raising=False)

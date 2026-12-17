@@ -60,6 +60,11 @@ def _float_env(name: str, default: float, minimum: float = 0.0) -> float:
         return default
 
 
+def _sync_enabled() -> bool:
+    """Upload inside the request on serverless hosts (Vercel freezes threads)."""
+    return _bool_env("HF_SYNC_BACKUP", bool((os.getenv("VERCEL") or "").strip()))
+
+
 def _int_env(name: str, default: int, minimum: int = 1) -> int:
     try:
         return max(minimum, int(os.getenv(name, str(default))))
@@ -206,11 +211,22 @@ class BackupWorker:
     def trigger(self) -> None:
         self._wake.set()
 
-    def stop(self) -> None:
+    def flush(self) -> bool:
+        """Upload immediately when the database contents changed (synchronous)."""
+        if not _enabled():
+            return False
         try:
-            self._upload(ignore_min_interval=True)
-        except Exception as ex:  # noqa: BLE001
-            print(f"[hf_data] final backup failed: {type(ex).__name__}: {str(ex)[:200]}", flush=True)
+            return self._upload(ignore_min_interval=True)
+        except Exception as ex:  # noqa: BLE001 - a backup failure must not break the request
+            print(f"[hf_data] sync backup failed: {type(ex).__name__}: {str(ex)[:250]}", flush=True)
+            return False
+
+    def stop(self) -> None:
+        if not _sync_enabled():
+            try:
+                self._upload(ignore_min_interval=True)
+            except Exception as ex:  # noqa: BLE001
+                print(f"[hf_data] final backup failed: {type(ex).__name__}: {str(ex)[:200]}", flush=True)
         self._stop.set()
         self._wake.set()
         if self._thread:
@@ -284,16 +300,25 @@ def start_backup_thread(store_path: str, db_path: str) -> BackupWorker | None:
     if not _enabled():
         return None
     with _WORKER_LOCK:
-        if _WORKER is not None and _WORKER.is_alive():
+        if _WORKER is not None and (_WORKER.is_alive() or _sync_enabled()):
             return _WORKER
-        _WORKER = BackupWorker(store_path, db_path).start()
+        worker = BackupWorker(store_path, db_path)
+        if not _sync_enabled():
+            worker.start()
+        else:
+            print(f"[hf_data] synchronous backups enabled: repo={_repo()}", flush=True)
+        _WORKER = worker
         return _WORKER
 
 
 def request_backup() -> None:
-    """Ask the background worker to snapshot soon (no-op when disabled)."""
+    """Snapshot soon (synchronous on serverless hosts; no-op when disabled)."""
     worker = _WORKER
-    if worker is not None:
+    if worker is None:
+        return
+    if _sync_enabled():
+        worker.flush()
+    else:
         worker.trigger()
 
 

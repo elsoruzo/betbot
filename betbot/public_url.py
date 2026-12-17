@@ -22,10 +22,16 @@ def dynamic_enabled() -> bool:
 
 
 def _from_env() -> str:
-    for name in ("WEBAPP_URL", "PUBLIC_URL"):
+    for name in ("WEBAPP_URL", "PUBLIC_URL", "RENDER_EXTERNAL_URL"):
         value = (os.getenv(name) or "").strip()
         if value.startswith("https://"):
             return value.rstrip("/")
+    for name in ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
+        value = (os.getenv(name) or "").strip().rstrip("/")
+        if value and not value.startswith(("http://", "https://")):
+            value = f"https://{value}"
+        if value.startswith("https://"):
+            return value
     return ""
 
 

@@ -56,6 +56,23 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _url_env(name: str) -> str:
+    """Read a URL from the environment, adding https:// to bare hosts."""
+    value = (os.getenv(name) or "").strip().rstrip("/")
+    if not value:
+        return ""
+    return value if value.startswith(("http://", "https://")) else f"https://{value}"
+
+
+def platform_url() -> str:
+    """Stable public URL provided by the hosting platform (Render / Vercel)."""
+    for name in ("RENDER_EXTERNAL_URL", "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
+        value = _url_env(name)
+        if value:
+            return value
+    return ""
+
+
 @dataclass
 class Config:
     # --- books and data -------------------------------------------------
@@ -96,12 +113,11 @@ class Config:
     tg_token: str = os.getenv("TELEGRAM_TOKEN", "")
     tg_allowed: list = field(default_factory=lambda: _ids("TELEGRAM_ALLOWED_IDS"))
     bot_mode: str = os.getenv("BOT_MODE", "polling").lower()  # polling | webhook | off
-    webapp_url: str = os.getenv("WEBAPP_URL", "") or os.getenv("RENDER_EXTERNAL_URL", "")
+    webapp_url: str = os.getenv("WEBAPP_URL", "") or platform_url()
     webhook_secret: str = os.getenv("WEBHOOK_SECRET", "")
 
     # --- app / security -------------------------------------------------
-    public_url: str = (os.getenv("PUBLIC_URL", "") or os.getenv("WEBAPP_URL", "")
-                       or os.getenv("RENDER_EXTERNAL_URL", ""))
+    public_url: str = os.getenv("PUBLIC_URL", "") or os.getenv("WEBAPP_URL", "") or platform_url()
     app_password: str = os.getenv("APP_PASSWORD", "")
     api_token: str = os.getenv("API_TOKEN", "")
 

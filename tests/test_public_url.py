@@ -38,6 +38,15 @@ def test_stable_webapp_url_wins_for_telegram_entry(tmp_path, monkeypatch):
     assert pu.stable_webapp_url("https://env.example") == "https://tunnel.example"
 
 
+def test_vercel_platform_url_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(pu, "URL_FILE", tmp_path / "public_url.txt")
+    for name in ("BETBOT_DYNAMIC_URL", "WEBAPP_URL", "PUBLIC_URL", "RENDER_EXTERNAL_URL",
+                 "VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "betbot-elsoruzo.vercel.app")
+    assert pu.read_public_url() == "https://betbot-elsoruzo.vercel.app"
+
+
 def test_non_https_values_are_ignored(tmp_path, monkeypatch):
     monkeypatch.setattr(pu, "URL_FILE", tmp_path / "public_url.txt")
     monkeypatch.setenv("BETBOT_DYNAMIC_URL", "1")

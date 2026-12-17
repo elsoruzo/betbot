@@ -112,6 +112,9 @@ async def telegram_webhook(request: Request,
         raise HTTPException(503, "bot not running")
     update = await request.json()
     await run_in_threadpool(bot.handle, update)
+    # Bot commands (/add, /collect, /paper, /settle) mutate SQLite directly;
+    # back up the result (synchronous on serverless hosts).
+    await run_in_threadpool(hf_data.request_backup)
     return {"ok": True}
 
 
