@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import threading
@@ -36,6 +37,12 @@ _TRUE = ("1", "true", "yes", "on")
 
 def _prepare_hf_home() -> None:
     """Point huggingface_hub at a writable cache on read-only serverless systems."""
+    # Keep hub logs/telemetry/progress bars quiet: request URLs and bars are
+    # noisy in cloud logs and freezes cannot rely on an interactive terminal.
+    for key, value in (("HF_HUB_DISABLE_TELEMETRY", "1"),
+                       ("HF_HUB_DISABLE_PROGRESS_BARS", "1"),
+                       ("HF_HUB_VERBOSITY", "error")):
+        os.environ.setdefault(key, value)
     if os.getenv("HF_HOME"):
         return
     try:
@@ -46,10 +53,24 @@ def _prepare_hf_home() -> None:
         base = os.path.join(tempfile.gettempdir(), "hf-home")
         os.environ["HF_HOME"] = base
         os.environ.setdefault("HF_HUB_CACHE", os.path.join(base, "hub"))
-        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 
 _prepare_hf_home()
+
+_URL_RE = re.compile(r"https?://\S+")
+
+
+def _safe_error(ex: BaseException) -> str:
+    """Error summary for logs without URLs that may carry signed query strings."""
+    return f"{type(ex).__name__}: {_URL_RE.sub('<url>', str(ex))[:200]}"
+
+
+def _manifest_signature(manifest: dict | None) -> str:
+    """Stable content hash of a snapshot manifest (empty when unavailable)."""
+    if not isinstance(manifest, dict):
+        return ""
+    payload = manifest.get("digests") or manifest.get("files") or {}
+    return json.dumps(payload, sort_keys=True) if payload else ""
 
 
 def _repo() -> str:
@@ -194,14 +215,15 @@ def restore_if_configured(store_path: str, db_path: str) -> dict:
               f"(snapshot created_at={manifest.get('created_at')})", flush=True)
         return result
     except Exception as ex:  # noqa: BLE001 - startup must survive a missing backup
-        print(f"[hf_data] restore FAILED ({type(ex).__name__}: {str(ex)[:200]})", flush=True)
-        return {"error": f"{type(ex).__name__}: {ex}"}
+        print(f"[hf_data] restore FAILED ({_safe_error(ex)[:200]})", flush=True)
+        return {"error": _safe_error(ex)}
 
 
 class BackupWorker:
     """Background uploader: snapshots on change and squashes old commits."""
 
-    def __init__(self, store_path: str, db_path: str):
+    def __init__(self, store_path: str, db_path: str,
+                 seed_manifest: dict | None = None):
         self.store_path = store_path
         self.db_path = db_path
         self.interval = _float_env("HF_BACKUP_INTERVAL", 60.0, minimum=10.0)
@@ -210,7 +232,10 @@ class BackupWorker:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._lock = threading.Lock()
-        self._last_hash = ""
+        # A fresh serverless instance starts from the snapshot it just
+        # restored; seeding avoids re-uploading identical contents on the
+        # first request unless SQLite actually changed.
+        self._last_hash = _manifest_signature(seed_manifest)
         self._last_upload = 0.0
         self._uploads_since_squash = 0
         self._last_squash = time.time()
@@ -236,7 +261,7 @@ class BackupWorker:
         try:
             return self._upload(ignore_min_interval=True)
         except Exception as ex:  # noqa: BLE001 - a backup failure must not break the request
-            print(f"[hf_data] sync backup failed: {type(ex).__name__}: {str(ex)[:250]}", flush=True)
+            print(f"[hf_data] sync backup failed: {_safe_error(ex)[:250]}", flush=True)
             return False
 
     def stop(self) -> None:
@@ -244,7 +269,7 @@ class BackupWorker:
             try:
                 self._upload(ignore_min_interval=True)
             except Exception as ex:  # noqa: BLE001
-                print(f"[hf_data] final backup failed: {type(ex).__name__}: {str(ex)[:200]}", flush=True)
+                print(f"[hf_data] final backup failed: {_safe_error(ex)}", flush=True)
         self._stop.set()
         self._wake.set()
         if self._thread:
@@ -255,7 +280,7 @@ class BackupWorker:
             try:
                 self._upload()
             except Exception as ex:  # noqa: BLE001
-                print(f"[hf_data] backup failed: {type(ex).__name__}: {str(ex)[:250]}", flush=True)
+                print(f"[hf_data] backup failed: {_safe_error(ex)[:250]}", flush=True)
             self._wake.wait(self.interval)
             self._wake.clear()
 
@@ -270,8 +295,7 @@ class BackupWorker:
                 return False
             # Hash database contents from the manifest, not the zip bytes:
             # each snapshot has a fresh created_at/zlib timestamp.
-            signature = json.dumps(manifest.get("digests") or manifest["files"],
-                                   sort_keys=True)
+            signature = _manifest_signature(manifest)
             if signature == self._last_hash:
                 return False
             from huggingface_hub import HfApi
@@ -306,21 +330,22 @@ class BackupWorker:
             self._last_squash = time.time()
             print("[hf_data] dataset history squashed", flush=True)
         except Exception as ex:  # noqa: BLE001 - squashing is optional housekeeping
-            print(f"[hf_data] squash skipped: {type(ex).__name__}: {str(ex)[:200]}", flush=True)
+            print(f"[hf_data] squash skipped: {_safe_error(ex)}", flush=True)
 
 
 _WORKER: BackupWorker | None = None
 _WORKER_LOCK = threading.Lock()
 
 
-def start_backup_thread(store_path: str, db_path: str) -> BackupWorker | None:
+def start_backup_thread(store_path: str, db_path: str,
+                        seed_manifest: dict | None = None) -> BackupWorker | None:
     global _WORKER
     if not _enabled():
         return None
     with _WORKER_LOCK:
         if _WORKER is not None and (_WORKER.is_alive() or _sync_enabled()):
             return _WORKER
-        worker = BackupWorker(store_path, db_path)
+        worker = BackupWorker(store_path, db_path, seed_manifest=seed_manifest)
         if not _sync_enabled():
             worker.start()
         else:

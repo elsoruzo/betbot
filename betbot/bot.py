@@ -3,6 +3,7 @@ webhook mode is supported by app.py when WEBAPP_URL is set.
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import traceback
@@ -74,6 +75,13 @@ class Bot:
 
     # ---- transport ------------------------------------------------------
     def api(self, method: str, **kw) -> dict:
+        # The request URL contains the bot token: keep httpx from logging it,
+        # even if the host runtime turned INFO logging back on.
+        for _name in ("httpx", "httpcore"):
+            _logger = logging.getLogger(_name)
+            _logger.setLevel(logging.WARNING)
+            _logger.propagate = False
+            _logger.disabled = True
         try:
             return httpx.post(self.url + method, json=kw, timeout=70).json()
         except Exception as ex:  # noqa: BLE001

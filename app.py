@@ -27,9 +27,16 @@ from betbot import hf_data
 BASE = Path(__file__).resolve().parent
 WEBAPP = BASE / "webapp"
 
-# Never let httpx log request URLs: Telegram URLs contain the bot token.
-for _name in ("httpx", "httpcore"):
-    logging.getLogger(_name).setLevel(logging.WARNING)
+def _silence_http_logs() -> None:
+    """Never let httpx/httpcore log request URLs: Telegram URLs carry the bot token."""
+    for name in ("httpx", "httpcore"):
+        logger = logging.getLogger(name)
+        logger.setLevel(logging.WARNING)
+        logger.propagate = False
+        logger.disabled = True
+
+
+_silence_http_logs()
 
 cfg = Config()
 # Cloud instances have an ephemeral disk: restore the latest snapshot from the
@@ -56,13 +63,18 @@ def _telegram(method: str, **payload) -> dict:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global bot
+    _silence_http_logs()
     backup_worker = None
     if restore_result.get("error"):
         # Never upload freshly-created empty databases over a remote snapshot
         # when the startup restore failed (network/auth hiccup).
         print("[hf_data] backup worker NOT started: restore failed", flush=True)
     else:
-        backup_worker = hf_data.start_backup_thread(cfg.store_path, cfg.db_path)
+        restored = restore_result.get("restored") or {}
+        seed = restore_result.get("manifest")
+        if "kept-local" in restored.values():
+            seed = None
+        backup_worker = hf_data.start_backup_thread(cfg.store_path, cfg.db_path, seed)
     if cfg.seed_sample:
         n = store.import_csv(cfg.odds_csv, only_if_empty=True)
         if n:
@@ -92,6 +104,15 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="BetBot", version="2.0.0", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def quiet_http_logs_middleware(request: Request, call_next):
+    # Re-apply per request: some serverless runtimes reconfigure logging after
+    # the application module is imported.
+    _silence_http_logs()
+    return await call_next(request)
+
 
 if cfg.cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=cfg.cors_origins,

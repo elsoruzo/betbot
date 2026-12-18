@@ -154,6 +154,43 @@ def test_sync_backup_uploads_inside_request(tmp_path, monkeypatch):
         hf_data.stop_backup_thread(worker)
 
 
+def test_worker_seeded_from_manifest_skips_identical_upload(tmp_path, monkeypatch):
+    store = tmp_path / "events.db"
+    ledger = tmp_path / "ledger.db"
+    _make_db(store, "events", "same")
+    _make_db(ledger, "bets", "same")
+    data, manifest = hf_data.build_snapshot(str(store), str(ledger), created_at=time.time() - 10)
+    restored_store = tmp_path / "restored-events.db"
+    restored_ledger = tmp_path / "restored-ledger.db"
+    hf_data.restore_from_zip_bytes(data, str(restored_store), str(restored_ledger))
+    monkeypatch.setenv("HF_DATA_REPO", "user/data")
+    monkeypatch.setenv("HF_TOKEN", "test-token")
+    uploads = []
+
+    class FakeApi:
+        def __init__(self, token=None):
+            pass
+
+        def upload_file(self, **kwargs):
+            uploads.append(kwargs)
+
+    import huggingface_hub
+    monkeypatch.setattr(huggingface_hub, "HfApi", FakeApi)
+    worker = hf_data.BackupWorker(str(restored_store), str(restored_ledger),
+                                  seed_manifest=manifest)
+    assert worker._upload(ignore_min_interval=True) is False
+    assert uploads == []
+    _make_db(restored_store, "events", "changed")
+    assert worker._upload(ignore_min_interval=True) is True
+    assert len(uploads) == 1
+
+
+def test_safe_error_hides_urls():
+    text = hf_data._safe_error(RuntimeError("failed at https://example.test/path?token=secret more"))
+    assert "example.test" not in text and "secret" not in text
+    assert text.startswith("RuntimeError:")
+
+
 def test_disabled_without_env(monkeypatch):
     monkeypatch.delenv("HF_DATA_REPO", raising=False)
     monkeypatch.delenv("HF_TOKEN", raising=False)
