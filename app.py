@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import os
+import traceback
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -143,11 +144,18 @@ async def telegram_webhook(request: Request,
         raise HTTPException(403, "bad secret")
     if not bot:
         raise HTTPException(503, "bot not running")
-    update = await request.json()
-    await run_in_threadpool(bot.handle, update)
-    # Bot commands (/add, /collect, /paper, /settle) mutate SQLite directly;
-    # back up the result (synchronous on serverless hosts).
-    await run_in_threadpool(hf_data.request_backup)
+    try:
+        update = await request.json()
+        await run_in_threadpool(bot.handle, update)
+        # Bot commands (/add, /collect, /paper, /settle) mutate SQLite directly;
+        # back up the result (synchronous on serverless hosts).
+        await run_in_threadpool(hf_data.request_backup)
+    except Exception:
+        tb = traceback.format_exc()
+        if cfg.tg_token:
+            tb = tb.replace(cfg.tg_token, "<redacted>")
+        print("[telegram] webhook error:\n" + tb, flush=True)
+        raise
     return {"ok": True}
 
 
