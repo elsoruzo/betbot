@@ -9,4 +9,6 @@ __pycache__/
 .venv/
 *.tgz
 .vercel
-.env*
+.env
+.env.*
+!.env.example
