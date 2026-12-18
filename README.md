@@ -89,9 +89,81 @@ No domain is required. `sslip.io` resolves `1.2.3.4.sslip.io` to `1.2.3.4`, and 
 gets a real certificate for it. If you have a domain, point an A record at the VM and set
 `DOMAIN=` in `.env`.
 
+## Deploy to Vercel Hobby + Hugging Face dataset (free, no card)
+
+Vercel Hobby runs the FastAPI app as a serverless Python function with no credit
+card. Because the function filesystem (`/tmp`) is ephemeral, SQLite is snapshotted to
+a **private Hugging Face Dataset** and restored on cold start:
+
+1. **Data repo.** Create a private Dataset (e.g. `user/betbot-data`) and a fine-grained
+   token with read+write access to it (`HF_DATA_REPO`, `HF_TOKEN`). An existing local
+   `events.db` / `ledger.db` is uploaded as `betbot-data.zip` on first backup.
+2. **Project.** Link and deploy from this folder:
+
+   ```powershell
+   npx vercel@latest link --yes --scope <team> --project betbot
+   npx vercel@latest deploy --prod --yes
+   ```
+
+   `vercel.json` sets `maxDuration: 300` and excludes tests, deploy scripts, Docker
+   files and README from the function bundle. `.vercelignore` keeps `.env*`, local
+   databases and caches out of the upload.
+3. **Environment variables** (Production):
+
+   | Variable | Value / purpose |
+   |---|---|
+   | `BOT_MODE` | `webhook` |
+   | `TELEGRAM_TOKEN`, `TELEGRAM_ALLOWED_IDS`, `WEBHOOK_SECRET` | bot auth and webhook validation |
+   | `BETBOT_DYNAMIC_URL` | `0` (disable tunnel URL file logic) |
+   | `STABLE_WEBAPP_URL` | `https://<user>.github.io/betbot-web` — permanent Mini App front-end |
+   | `CORS_ORIGINS` | `https://<user>.github.io` |
+   | `APP_PASSWORD` (and optional `API_TOKEN`) | Mini App / API auth outside Telegram |
+   | `HF_DATA_REPO`, `HF_TOKEN` | private dataset with the SQLite snapshot |
+   | `HF_RESTORE` | `1` (default) — restore before opening SQLite |
+   | `HF_SYNC_BACKUP` | `1` — snapshot synchronously inside mutating requests |
+   | `STORE_PATH`, `DB_PATH` | `/tmp/events.db`, `/tmp/ledger.db` |
+   | `HF_HOME` | `/tmp/hf-home` (writable cache; the code also falls back to temp) |
+   | `BETBOT_TELEGRAM_SETUP` | `1` for the first boot, then `0` (see below) |
+   | LLM keys, `FEEDS`, `TARGET_BOOKS`, limits | same meaning as locally |
+
+   Do **not** set `WEBAPP_URL`, `PUBLIC_URL` or `DOMAIN` on Vercel: `platform_url()`
+   automatically uses `VERCEL_PROJECT_PRODUCTION_URL` for the webhook URL.
+   `BETBOT_TELEGRAM_SETUP=0` stops every cold instance from calling
+   `setWebhook`/`setChatMenuButton` (which triggers Telegram 429s).
+4. **Telegram one-time setup.** With `BETBOT_TELEGRAM_SETUP=1`, the first boot calls
+   `setWebhook` (`https://<project>.vercel.app/telegram/webhook`, with `secret_token`)
+   and sets the menu button to `STABLE_WEBAPP_URL`. Afterwards set
+   `BETBOT_TELEGRAM_SETUP=0` and redeploy. The webhook stays registered with Telegram.
+5. **Point GitHub Pages at the API.** Publish `webapp/index.html` and `config.js`:
+
+   ```powershell
+   .\deploy\publish-web.ps1 -ApiBase https://<project>.vercel.app -SkipPages
+   ```
+
+   `config.js` is served by GitHub Pages; the Mini App reads `BETBOT_API_BASE` and
+   sends authenticated requests cross-origin to Vercel (allowed by `CORS_ORIGINS`).
+   The site root on Vercel (`/`) also serves the same Mini App same-origin.
+
+**Serverless behaviour.** Startup restores `betbot-data.zip` from the dataset before
+SQLite opens, and the worker is seeded with the restored manifest so an unchanged
+cold instance does not re-upload the same snapshot. Any mutating API call or Telegram
+webhook request triggers `hf_data.request_backup()`: SQLite is backed up consistently
+(including WAL) and uploaded before the response completes. Background threads are not
+relied on because Vercel freezes them after the request. `huggingface_hub` 2.x uses
+`httpx2`; both `httpx*`/`httpcore*` loggers are silenced so request URLs (Telegram bot
+token URLs, signed download URLs) never reach logs. Hub telemetry and progress bars
+are disabled too.
+
+Limits to keep in mind: 300 s function duration, 4.5 MB request body, 2 GB RAM,
+ephemeral `/tmp`, and functions scale to zero (cold starts re-download the snapshot).
+The dataset commit history is squashed periodically by `hf_data`; `GET /health` and
+`GET /api/health` show the restored event count and are useful after each deploy.
+Keep the dataset **private**; the bot writes all SQLite state there.
+
 ## Deploy from a home PC (free, no card): GitHub Pages + auto-renewing tunnel
 
-When no VM/domain is available, the Mini App is split in two:
+This legacy fallback keeps the API on your PC; prefer Vercel above so the PC can be
+turned off. When no VM/domain is available, the Mini App is split in two:
 
 - **Permanent HTTPS front-end** on GitHub Pages (`STABLE_WEBAPP_URL`, e.g.
   `https://<user>.github.io/betbot-web/`), committed as a public repo. The Telegram menu
@@ -280,7 +352,10 @@ betbot/analysis.py     regression model, patterns, technical, backtest, ranking
 betbot/charts.py       inline SVG charts (line/bar/heatmap/scatter/donut)
 betbot/ledger.py       paper trading
 betbot/llm.py          OpenAI-compatible + Anthropic clients
+betbot/hf_data.py      Hugging Face dataset restore + synchronous/background SQLite backups
 webapp/index.html      Mini App (Scan / Events / Analysis / Ledger / Model)
+vercel.json            Vercel function config (maxDuration, bundle excludes)
+.vercelignore         local env/databases excluded from Vercel uploads
 deploy/oracle.sh       one-shot VM setup (Docker + Caddy + HTTPS)
 deploy/push.ps1        Windows → VM upload and run
 deploy/tunnel.ps1      public HTTPS tunnel + menu button + Pages config sync
