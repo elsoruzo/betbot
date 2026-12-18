@@ -28,8 +28,12 @@ BASE = Path(__file__).resolve().parent
 WEBAPP = BASE / "webapp"
 
 def _silence_http_logs() -> None:
-    """Never let httpx/httpcore log request URLs: Telegram URLs carry the bot token."""
-    for name in ("httpx", "httpcore"):
+    """Never let HTTP client logs print request URLs (Telegram URLs carry the bot token).
+
+    huggingface_hub >= 2.x uses the ``httpx2``/``httpcore2`` packages, so both
+    generations of loggers are covered.
+    """
+    for name in ("httpx", "httpcore", "httpx2", "httpcore2"):
         logger = logging.getLogger(name)
         logger.setLevel(logging.WARNING)
         logger.propagate = False

@@ -201,6 +201,12 @@ def restore_if_configured(store_path: str, db_path: str) -> dict:
         from huggingface_hub import hf_hub_download
         from huggingface_hub.errors import EntryNotFoundError
 
+        import logging as _logging
+        for _name in ("httpx", "httpcore", "httpx2", "httpcore2"):
+            _lg = _logging.getLogger(_name)
+            _lg.setLevel(_logging.WARNING)
+            _lg.propagate = False
+            _lg.disabled = True
         try:
             path = hf_hub_download(repo_id=_repo(), filename=ZIP_NAME,
                                    repo_type="dataset", token=_token())

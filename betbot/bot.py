@@ -77,7 +77,7 @@ class Bot:
     def api(self, method: str, **kw) -> dict:
         # The request URL contains the bot token: keep httpx from logging it,
         # even if the host runtime turned INFO logging back on.
-        for _name in ("httpx", "httpcore"):
+        for _name in ("httpx", "httpcore", "httpx2", "httpcore2"):
             _logger = logging.getLogger(_name)
             _logger.setLevel(logging.WARNING)
             _logger.propagate = False
