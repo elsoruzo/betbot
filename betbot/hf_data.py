@@ -34,6 +34,24 @@ _ALLOWED = {STORE_ARC, LEDGER_ARC, "manifest.json"}
 _TRUE = ("1", "true", "yes", "on")
 
 
+def _prepare_hf_home() -> None:
+    """Point huggingface_hub at a writable cache on read-only serverless systems."""
+    if os.getenv("HF_HOME"):
+        return
+    try:
+        home_ok = os.access(Path.home(), os.W_OK)
+    except OSError:
+        home_ok = False
+    if os.getenv("VERCEL") or not home_ok:
+        base = os.path.join(tempfile.gettempdir(), "hf-home")
+        os.environ["HF_HOME"] = base
+        os.environ.setdefault("HF_HUB_CACHE", os.path.join(base, "hub"))
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+
+_prepare_hf_home()
+
+
 def _repo() -> str:
     return (os.getenv("HF_DATA_REPO") or "").strip()
 

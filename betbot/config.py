@@ -113,6 +113,7 @@ class Config:
     tg_token: str = os.getenv("TELEGRAM_TOKEN", "")
     tg_allowed: list = field(default_factory=lambda: _ids("TELEGRAM_ALLOWED_IDS"))
     bot_mode: str = os.getenv("BOT_MODE", "polling").lower()  # polling | webhook | off
+    tg_setup_on_start: bool = _bool("BETBOT_TELEGRAM_SETUP", True)
     webapp_url: str = os.getenv("WEBAPP_URL", "") or platform_url()
     webhook_secret: str = os.getenv("WEBHOOK_SECRET", "")
 

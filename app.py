@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,10 @@ from betbot import hf_data
 BASE = Path(__file__).resolve().parent
 WEBAPP = BASE / "webapp"
 
+# Never let httpx log request URLs: Telegram URLs contain the bot token.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
+
 cfg = Config()
 # Cloud instances have an ephemeral disk: restore the latest snapshot from the
 # private dataset before opening SQLite (no-op when not configured).
@@ -44,7 +49,7 @@ def _telegram(method: str, **payload) -> dict:
                        json=payload, timeout=20)
         return r.json()
     except Exception as ex:  # noqa: BLE001
-        print(f"[telegram] {method}: {ex}")
+        print(f"[telegram] {method}: {type(ex).__name__}", flush=True)
         return {}
 
 
@@ -70,12 +75,15 @@ async def lifespan(_app: FastAPI):
         print("[app] telegram bot polling")
     elif cfg.tg_token and cfg.bot_mode == "webhook" and (cfg.webapp_url or cfg.public_url).startswith("https://"):
         bot = Bot(cfg, store, ledger)
-        bot.configure()
-        payload = {"url": f"{(cfg.webapp_url or cfg.public_url).rstrip('/')}/telegram/webhook",
-                   "allowed_updates": ["message"]}
-        if cfg.webhook_secret:
-            payload["secret_token"] = cfg.webhook_secret
-        print("[app] setWebhook:", _telegram("setWebhook", **payload))
+        if cfg.tg_setup_on_start:
+            # On serverless hosts each cold instance would otherwise hammer
+            # Telegram with setWebhook/setChatMenuButton; disable via env there.
+            bot.configure()
+            payload = {"url": f"{(cfg.webapp_url or cfg.public_url).rstrip('/')}/telegram/webhook",
+                       "allowed_updates": ["message"]}
+            if cfg.webhook_secret:
+                payload["secret_token"] = cfg.webhook_secret
+            print("[app] setWebhook:", _telegram("setWebhook", **payload))
     yield
     if bot:
         bot.stop()

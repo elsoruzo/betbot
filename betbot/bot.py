@@ -77,7 +77,8 @@ class Bot:
         try:
             return httpx.post(self.url + method, json=kw, timeout=70).json()
         except Exception as ex:  # noqa: BLE001
-            print(f"[bot] {method}: {ex}")
+            # Do not print the raw exception: it can contain the bot URL/token.
+            print(f"[bot] {method}: {type(ex).__name__}", flush=True)
             return {}
 
     def say(self, chat, text, keyboard=None):
