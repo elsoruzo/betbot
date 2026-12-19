@@ -95,9 +95,15 @@ def predict_football(cfg, home: str, away: str, strengths=None) -> dict | None:
 # ---- JSON serialisation -------------------------------------------------
 
 def event_payload(ev, cfg=None) -> dict:
+    from . import leagues
+    tax = leagues.event_taxonomy(ev)
     return {"id": ev.id, "sport": ev.sport, "league": ev.league, "home": ev.home,
             "away": ev.away, "start": ev.start, "label": ev.label,
-            "books": ev.books, "is_target": bool(cfg and any(b in cfg.target_books for b in ev.books))}
+            "books": ev.books, "is_target": bool(cfg and any(b in cfg.target_books for b in ev.books)),
+            "category": tax["category"], "category_name_en": tax["category_name_en"],
+            "category_name_ru": tax["category_name_ru"], "category_name": tax["category_name"],
+            "source": tax["source"], "source_name": tax["source_name"],
+            "source_site": tax["source_site"], "country": tax["country"]}
 
 
 def row_payload(r) -> dict:

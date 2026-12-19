@@ -67,6 +67,7 @@ except Exception:  # pragma: no cover - websockets optional
     class ConnectionClosed(Exception):  # type: ignore[no-redef]
         pass
 
+from . import leagues
 from .feed_base import FeedError
 
 WS_URL = "wss://wss.winline.ru/data_ng?client=newsite&nb=true"
@@ -328,6 +329,7 @@ def _parse_prematch(payload: bytes, tips: Dict[int, dict]) -> Dict[str, Any]:
     events: List[dict] = []
     lines: List[dict] = []
     championships: Dict[int, dict] = {}
+    countries: Dict[int, str] = {}
 
     r = _Reader(payload, 16)   # JS: seek = stream.length-1, readByte, seek = 16
     championship = -1
@@ -336,19 +338,27 @@ def _parse_prematch(payload: bytes, tips: Dict[int, dict]) -> Dict[str, Any]:
     while r.remaining() > 0:
         sub = r.byte()
         if sub == PREMATCH_GET_COUNTRY:
-            r.int(); r.int(); r.utf(); r.int(); r.byte(); r.short(); r.short(); r.byte()
+            cid = r.int()
+            r.int()              # id
+            name = r.utf()
+            r.int(); r.byte(); r.short(); r.short(); r.byte()
+            countries[cid] = name
         elif sub == PREMATCH_GET_CHAMPIONSHIP:
             cid = r.int()
             id_sport = r.int()
-            r.int()              # idCountry
+            id_country = r.int()
             name = r.utf()
-            r.sint()             # idSort
-            r.int()              # code
-            r.int()              # countSpecial
-            r.byte()             # levelOnSite
-            r.int()              # idSortLevel
-            r.int()              # idSortNewLevel
-            championships[cid] = {"id": cid, "idSport": id_sport, "name": name}
+            id_sort = r.sint()   # idSort
+            code = r.int()
+            count_special = r.int()
+            level = r.byte()     # levelOnSite
+            sort_level = r.int() # idSortLevel
+            sort_new = r.int()   # idSortNewLevel
+            championships[cid] = {
+                "id": cid, "idSport": id_sport, "idCountry": id_country, "name": name,
+                "idSort": id_sort, "code": code, "countSpecial": count_special,
+                "levelOnSite": level, "idSortLevel": sort_level, "idSortNewLevel": sort_new,
+            }
             championship = cid
         elif sub == PREMATCH_GET_EVENT:
             ev = _read_event(r, championship, update=False)
@@ -377,7 +387,8 @@ def _parse_prematch(payload: bytes, tips: Dict[int, dict]) -> Dict[str, Any]:
         else:
             raise WinlineParseError(f"unknown prematch sub-step {sub} at seek {r.seek - 1}/{len(payload)}")
 
-    return {"events": events, "lines": lines, "championships": championships}
+    return {"events": events, "lines": lines, "championships": championships,
+            "countries": countries}
 
 
 # --------------------------------------------------------------------------
@@ -441,6 +452,7 @@ def _build_1x2_events(
     championships: Dict[int, dict],
     sports: Dict[int, str],
     max_events: int,
+    countries: Optional[Dict[int, str]] = None,
 ) -> List[dict]:
     ev_by_id = {e["id"]: e for e in events}
     primary_tip_ids = {tid for tid, t in tips.items() if _is_fulltime_1x2_tip(t) and int(t.get("idTipEventSrc") or 0) == 2}
@@ -473,6 +485,7 @@ def _build_1x2_events(
         champ = championships.get(ev.get("championship")) or {}
         sport_id = champ.get("idSport")
         sport = "football" if sport_id == 1 else (sports.get(sport_id) or "football")
+        country = (countries or {}).get(champ.get("idCountry"), "") or ""
         raw_date = int(ev.get("date") or 0)
         start = ""
         if raw_date > 0:
@@ -490,14 +503,88 @@ def _build_1x2_events(
             "start": start,
             "league": champ.get("name") or "",
             "sport": sport or "football",
+            "sport_id": sport_id,
+            "country": country,
+            "level": champ.get("levelOnSite"),
+            "sort_level": champ.get("idSortLevel"),
+            "sort_new": champ.get("idSortNewLevel"),
             "market_id": int(ln.get("idTipMarket") or 0),
             "line_id": int(ln.get("id") or 0),
         })
 
-    # Football first, then remaining sports; soonest matches first.
-    # Cap at max_events (target 200-300 per refresh).
-    out.sort(key=lambda e: (0 if e["sport"] == "football" else 1, e["date"] or 0, e["id"]))
-    return out[:max_events]
+    return _select_1x2_events(out, max_events)
+
+
+def _select_1x2_events(out: List[dict], max_events: int) -> List[dict]:
+    """Pick at most max_events with a healthy mix of sports and normal leagues.
+
+    A plain "soonest first" or "football first" cut either floods the store with
+    esports/lower divisions or drops hockey (KHL/NHL) and basketball (NBA) entirely.
+    Quotas (of max_events): football 57% normal + 7% other categories, hockey 15%,
+    basketball 10%, remaining sports up to 5% each. Unused quota is backfilled from
+    the rest, normal categories and higher-tier leagues first, then soonest.
+    """
+    total = max(1, int(max_events))
+    if not out:
+        return []
+    meta = {}
+    for e in out:
+        cat = leagues.classify(
+            e.get("sport", ""), e.get("league", ""), e.get("country", ""), source="winline",
+            sport_id=e.get("sport_id"), level=e.get("level"),
+            sort_level=e.get("sort_level"), sort_new=e.get("sort_new"))
+        meta[e["id"]] = (leagues.canonical_sport(e.get("sport", ""), e.get("sport_id")),
+                         cat in leagues.DEFAULT_CATEGORIES, leagues.category_priority(cat))
+    normal_key = lambda e: (0 if meta[e["id"]][1] else 1, meta[e["id"]][2],
+                            e["date"] or 0, e["id"])
+    date_key = lambda e: (e["date"] or 0, e["id"])
+    sport = lambda e: meta[e["id"]][0]
+
+    n_fb = int(round(total * 0.57))
+    n_fb_other = int(round(total * 0.07))
+    n_hk = int(round(total * 0.15))
+    n_bk = int(round(total * 0.10))
+    other_total = max(0, total - n_fb - n_fb_other - n_hk - n_bk)
+    per_cap = max(1, int(round(total * 0.05)))
+
+    picked: List[dict] = []
+    used = set()
+
+    def take(rows: List[dict], quota: int, key=normal_key) -> None:
+        if quota <= 0:
+            return
+        got = [e for e in sorted(rows, key=key) if e["id"] not in used][:quota]
+        for e in got:
+            picked.append(e)
+            used.add(e["id"])
+
+    take([e for e in out if sport(e) == "football"], n_fb)
+    take([e for e in out if sport(e) == "football" and not meta[e["id"]][1]],
+         n_fb_other, key=date_key)
+    take([e for e in out if sport(e) == "hockey"], n_hk)
+    take([e for e in out if sport(e) == "basketball"], n_bk)
+
+    per: Dict[str, int] = {}
+    n_other = 0
+    for e in sorted([e for e in out if sport(e) not in ("football", "hockey", "basketball")],
+                    key=normal_key):
+        if n_other >= other_total:
+            break
+        sp = sport(e)
+        if per.get(sp, 0) >= per_cap:
+            continue
+        picked.append(e)
+        used.add(e["id"])
+        per[sp] = per.get(sp, 0) + 1
+        n_other += 1
+
+    if len(picked) < total:
+        for e in sorted([e for e in out if e["id"] not in used], key=normal_key):
+            if len(picked) >= total:
+                break
+            picked.append(e)
+            used.add(e["id"])
+    return picked[:total]
 
 
 def _write_debug(summary: dict) -> None:
@@ -620,7 +707,8 @@ async def _fetch_winline_lines(
     summary["lines_total"] = len(lines)
 
     out = _build_1x2_events(
-        events, lines, menu["tips"], prematch["championships"], menu["sports"], max_events
+        events, lines, menu["tips"], prematch["championships"], menu["sports"], max_events,
+        countries=prematch.get("countries"),
     )
     summary["out"] = len(out)
     summary["ok"] = bool(out)

@@ -16,6 +16,17 @@ class Event:
     away: str
     start: str = ""
     books: dict = field(default_factory=dict)  # book -> {"home": o, "draw": o, "away": o}
+    category: str = ""
+    source: str = ""
+    country: str = ""
+
+    def __post_init__(self):
+        from . import leagues
+        self.source = leagues.canonical_source(self.source or "manual")
+        self.country = self.country or ""
+        if not self.category:
+            self.category = leagues.classify(
+                self.sport, self.league, self.country, self.source)
 
     @property
     def label(self):
@@ -34,8 +45,10 @@ def load_csv(path):
         return []
     with open(path, newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            ev = events.setdefault(row["event_id"], Event(row["event_id"], row["sport"], row["league"],
-                                                         row["home"], row["away"], row.get("start", "")))
+            ev = events.setdefault(row["event_id"], Event(
+                row["event_id"], row["sport"], row["league"],
+                row["home"], row["away"], row.get("start", ""),
+                country=(row.get("country") or "").strip(), source="csv"))
             o = {k: _f(row.get("o_" + k)) for k in ("home", "draw", "away")}
             o = {k: v for k, v in o.items() if v and v > 1.0}
             if len(o) >= 2:
@@ -45,7 +58,7 @@ def load_csv(path):
 
 def append_csv(path, row):
     new = not os.path.exists(path)
-    cols = ["event_id", "sport", "league", "home", "away", "start", "bookmaker", "o_home", "o_draw", "o_away"]
+    cols = ["event_id", "sport", "league", "home", "away", "start", "bookmaker", "o_home", "o_draw", "o_away", "country"]
     with open(path, "a", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=cols)
         if new: w.writeheader()
@@ -65,7 +78,7 @@ class TheOddsAPI:
         out = []
         for e in r.json():
             ev = Event(e["id"], sport_key, e.get("sport_title", sport_key), e["home_team"], e["away_team"],
-                       e.get("commence_time", ""))
+                       e.get("commence_time", ""), source="the-odds-api")
             for b in e.get("bookmakers", []):
                 mk = next((m for m in b["markets"] if m["key"] == "h2h"), None)
                 if not mk: continue

@@ -23,13 +23,16 @@ def _num(x):
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events(
-    id      TEXT PRIMARY KEY,
-    sport   TEXT NOT NULL DEFAULT 'football',
-    league  TEXT NOT NULL DEFAULT '',
-    home    TEXT NOT NULL,
-    away    TEXT NOT NULL,
-    start   TEXT NOT NULL DEFAULT '',
-    updated REAL NOT NULL DEFAULT 0
+    id       TEXT PRIMARY KEY,
+    sport    TEXT NOT NULL DEFAULT 'football',
+    league   TEXT NOT NULL DEFAULT '',
+    home     TEXT NOT NULL,
+    away     TEXT NOT NULL,
+    start    TEXT NOT NULL DEFAULT '',
+    updated  REAL NOT NULL DEFAULT 0,
+    category TEXT NOT NULL DEFAULT '',
+    source   TEXT NOT NULL DEFAULT '',
+    country  TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS odds(
     event_id TEXT NOT NULL,
@@ -112,22 +115,60 @@ class Store:
 
     def _migrate(self) -> None:
         """Add columns introduced after the first release without losing the database."""
+        from . import leagues
         with self.lock, self.db:
             cols = {r["name"] for r in self.db.execute("PRAGMA table_info(results)")}
             for name, ddl in (("oh", "REAL"), ("od", "REAL"), ("oa", "REAL"),
                               ("book", "TEXT NOT NULL DEFAULT ''")):
                 if name not in cols:
                     self.db.execute(f"ALTER TABLE results ADD COLUMN {name} {ddl}")
+            ev_cols = {r["name"] for r in self.db.execute("PRAGMA table_info(events)")}
+            for name, ddl in (("category", "TEXT NOT NULL DEFAULT ''"),
+                              ("source", "TEXT NOT NULL DEFAULT ''"),
+                              ("country", "TEXT NOT NULL DEFAULT ''")):
+                if name not in ev_cols:
+                    self.db.execute(f"ALTER TABLE events ADD COLUMN {name} {ddl}")
+            # Backfill taxonomy for events created by older releases.
+            rows = self.db.execute(
+                "SELECT id,sport,league,country,source,category FROM events "
+                "WHERE source='' OR category=''").fetchall()
+            known_books = ("winline", "fonbet", "betboom", "ligastavok", "olimp")
+            for r in rows:
+                source = (r["source"] or "").strip().lower()
+                if not source:
+                    books = {((b["book"] or "").strip().lower()) for b in self.db.execute(
+                        "SELECT book FROM odds WHERE event_id=?", (r["id"],))}
+                    books.discard("")
+                    if str(r["id"]).isdigit():
+                        # Feed events use the numeric Winline id; the odds row names the book.
+                        book = next(iter(books)) if len(books) == 1 else "winline"
+                        source = book if book in known_books else "winline"
+                    elif len(books) >= 2:
+                        # Old CSV/sample imports group several bookmaker rows under one event id.
+                        source = "csv"
+                    else:
+                        source = "manual"
+                category = (r["category"] or "").strip().lower()
+                if category not in leagues.CATEGORY_BY_ID:
+                    category = leagues.classify(r["sport"], r["league"], r["country"] or "",
+                                                source=source)
+                self.db.execute("UPDATE events SET source=?, category=? WHERE id=?",
+                                (leagues.canonical_source(source), category, r["id"]))
 
     # ---- writes --------------------------------------------------------
     def upsert(self, ev: Event, replace_books: bool = False) -> None:
         now = time.time()
         with self.lock, self.db:
             self.db.execute(
-                "INSERT INTO events(id,sport,league,home,away,start,updated) VALUES(?,?,?,?,?,?,?) "
+                "INSERT INTO events(id,sport,league,home,away,start,updated,category,source,country) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(id) DO UPDATE SET sport=excluded.sport, league=excluded.league, "
-                "home=excluded.home, away=excluded.away, start=excluded.start, updated=excluded.updated",
-                (ev.id, ev.sport or "football", ev.league or "", ev.home, ev.away, ev.start or "", now))
+                "home=excluded.home, away=excluded.away, start=excluded.start, "
+                "updated=excluded.updated, category=excluded.category, "
+                "source=excluded.source, country=excluded.country",
+                (ev.id, ev.sport or "football", ev.league or "", ev.home, ev.away, ev.start or "", now,
+                 getattr(ev, "category", "") or "", getattr(ev, "source", "") or "",
+                 getattr(ev, "country", "") or ""))
             if replace_books:
                 self.db.execute("DELETE FROM odds WHERE event_id=?", (ev.id,))
             for book, o in ev.books.items():
@@ -174,7 +215,8 @@ class Store:
     def events(self) -> list:
         with self.lock:
             rows = self.db.execute(
-                "SELECT id,sport,league,home,away,start FROM events ORDER BY start, id").fetchall()
+                "SELECT id,sport,league,home,away,start,category,source,country FROM events "
+                "ORDER BY start, id").fetchall()
             books = self.db.execute(
                 "SELECT event_id,book,home,draw,away FROM odds").fetchall()
         by_event = {}
@@ -183,7 +225,8 @@ class Store:
             if o:
                 by_event.setdefault(b["event_id"], {})[b["book"]] = o
         return [Event(r["id"], r["sport"], r["league"], r["home"], r["away"], r["start"],
-                      by_event.get(r["id"], {})) for r in rows]
+                      by_event.get(r["id"], {}), category=r["category"], source=r["source"],
+                      country=r["country"]) for r in rows]
 
     def get(self, event_id: str):
         return next((e for e in self.events() if e.id == event_id), None)

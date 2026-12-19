@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import List
 
+from . import leagues
 from .feed_base import Feed, FeedError
 from .odds import Event
 from .ws_winline import fetch_winline_prematch_sync
@@ -53,10 +54,17 @@ class WinlineFeed(Feed):
                 continue
             if min(float(h), float(d), float(a)) < 1.0:
                 continue
+            sport = str(raw.get("sport") or "football")
+            league = str(raw.get("league") or "")
+            country = str(raw.get("country") or "")
+            category = leagues.classify(
+                sport, league, country, source="winline",
+                sport_id=raw.get("sport_id"), level=raw.get("level"),
+                sort_level=raw.get("sort_level"), sort_new=raw.get("sort_new"))
             events.append(Event(
                 id=str(raw["id"]),
-                sport=str(raw.get("sport") or "football"),
-                league=str(raw.get("league") or ""),
+                sport=sport,
+                league=league,
                 home=str(home),
                 away=str(away),
                 start=str(raw.get("start") or ""),
@@ -67,6 +75,9 @@ class WinlineFeed(Feed):
                         "away": float(a),
                     }
                 },
+                category=category,
+                source="winline",
+                country=country,
             ))
 
         if not events:

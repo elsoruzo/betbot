@@ -28,6 +28,7 @@ from .store import Store
 from . import analysis as deep
 from . import datacollect
 from . import hf_data
+from . import leagues
 
 ROUTER_TAG = "betbot"
 
@@ -48,6 +49,7 @@ class EventIn(BaseModel):
     home: str = Field(min_length=1, max_length=120)
     away: str = Field(min_length=1, max_length=120)
     start: str = ""
+    country: str = ""
     odds: list[OddsIn] = []
 
 
@@ -57,6 +59,10 @@ class ScanIn(BaseModel):
     max_disagreement: float | None = Field(default=None, ge=0, le=1)
     kelly_mult: float | None = Field(default=None, ge=0, le=1)
     sim_n: int | None = Field(default=None, ge=1000, le=200000)
+    scope: str = "normal"
+    categories: list[str] | None = None
+    sources: list[str] | None = None
+    sports: list[str] | None = None
 
 
 class ResearchIn(BaseModel):
@@ -262,14 +268,32 @@ def make_router(state: AppState) -> APIRouter:
             "llm": {"active": state.llm_name,
                     "profiles": [profile_meta(n, p) for n, p in state.profiles.items()]},
             "feeds": [f.payload() for f in build_feeds(cfg)],
+            "categories": leagues.categories_payload(),
+            "sources": leagues.sources_payload(),
+            "default_scope": leagues.DEFAULT_SCOPE,
+            "default_categories": list(leagues.DEFAULT_CATEGORIES),
             "book_feed_status": [{"book": r["book"], "unstable": bool(r["unstable"]), "updated": r["updated"], "last_error": r["last_error"]} for r in (state.store.db.execute("SELECT book,unstable,updated,last_error FROM book_feed_status").fetchall())],
         }
 
     # ---- events and odds ------------------------------------------------
     @router.get("/events", dependencies=guard)
-    async def list_events():
-        events = state.store.events()
-        return {"count": len(events), "events": [event_payload(e, cfg) for e in events]}
+    async def list_events(scope: str = "all", category: str | None = None,
+                          categories: str | None = None, source: str | None = None,
+                          sources: str | None = None, sport: str | None = None,
+                          sports: str | None = None, country: str | None = None,
+                          league: str | None = None, q: str | None = None,
+                          sort: str = "start", reverse: bool = False):
+        all_events = state.store.events()
+        events = leagues.filter_events(
+            all_events, scope=scope, categories=categories or category,
+            sources=sources or source, sports=sports or sport, countries=country,
+            league=league or "", q=q or "", sort=sort, reverse=reverse)
+        return {"count": len(events), "total": len(all_events), "scope": scope,
+                "events": [event_payload(e, cfg) for e in events],
+                "summary": leagues.summarize(events),
+                "filters": {"category": categories or category, "source": sources or source,
+                            "sport": sports or sport, "country": country,
+                            "league": league, "q": q, "sort": sort, "reverse": reverse}}
 
     @router.post("/events", dependencies=guard)
     async def add_event(body: EventIn):
@@ -282,7 +306,8 @@ def make_router(state: AppState) -> APIRouter:
             if len(o) < 2:
                 raise HTTPException(400, f"{q.book}: need at least two outcomes")
             books[q.book.lower()] = o
-        ev = Event(ev_id, body.sport, body.league, body.home, body.away, body.start, books)
+        ev = Event(ev_id, body.sport, body.league, body.home, body.away, body.start, books,
+                   source="manual", country=body.country)
         state.store.upsert(ev)
         hf_data.request_backup()
         return {"ok": True, "event": event_payload(ev, cfg)}
@@ -308,16 +333,18 @@ def make_router(state: AppState) -> APIRouter:
     @router.get("/data", dependencies=guard)
     async def data_overview():
         rows = state.store.results()
-        leagues = {}
+        league_counts = {}
         for r in rows:
-            leagues[r.get("league") or "unknown"] = leagues.get(r.get("league") or "unknown", 0) + 1
+            league_counts[r.get("league") or "unknown"] = league_counts.get(r.get("league") or "unknown", 0) + 1
         with_odds = sum(1 for r in rows if r.get("oh") and r.get("od") and r.get("oa"))
         return {"results": len(rows), "with_closing_odds": with_odds,
                 "leagues": [{"league": k, "matches": v} for k, v in
-                            sorted(leagues.items(), key=lambda x: -x[1])],
+                            sorted(league_counts.items(), key=lambda x: -x[1])],
                 "range": {"from": rows[0]["date"] if rows else None,
                           "to": rows[-1]["date"] if rows else None},
-                "recent": rows[-8:], "sources": datacollect.sources()}
+                "recent": rows[-8:], "sources": datacollect.sources(),
+                "categories": leagues.categories_payload(),
+                "event_sources": leagues.sources_payload()}
 
     @router.post("/data/collect", dependencies=guard)
     async def data_collect(body: CollectIn | None = None):
@@ -353,11 +380,17 @@ def make_router(state: AppState) -> APIRouter:
 
     # ---- deep analysis --------------------------------------------------
     @router.get("/top", dependencies=guard)
-    async def top_bets(limit: int = Query(default=8, ge=1, le=30)):
+    async def top_bets(limit: int = Query(default=8, ge=1, le=30),
+                       scope: str = "normal", categories: str | None = None,
+                       category: str | None = None, sources: str | None = None,
+                       source: str | None = None, sports: str | None = None,
+                       sport: str | None = None):
         prepared = state.dataset()
         bt = state.backtest() if len(prepared["rows"]) >= 150 else {"available": False}
-        return await run_in_threadpool(deep.rank_events, state.store, cfg, prepared,
-                                       limit, bt)
+        return await run_in_threadpool(
+            deep.rank_events, state.store, cfg, prepared, limit, bt, scope=scope,
+            categories=categories or category, sources=sources or source,
+            sports=sports or sport)
 
     @router.get("/backtest", dependencies=guard)
     async def run_backtest():
@@ -422,15 +455,29 @@ def make_router(state: AppState) -> APIRouter:
     # ---- analysis -------------------------------------------------------
     @router.post("/scan", dependencies=guard)
     async def run_scan(body: ScanIn | None = None):
-        events = state.store.events()
-        if not events:
+        all_events = state.store.events()
+        if not all_events:
             raise HTTPException(409, "no events stored; add odds first")
         b = body or ScanIn()
-        overrides = {k: v for k, v in b.model_dump().items() if v is not None}
+        scan_fields = {"min_edge", "max_odds", "max_disagreement", "kelly_mult", "sim_n"}
+        overrides = {k: v for k, v in b.model_dump().items()
+                     if k in scan_fields and v is not None}
+        events = leagues.filter_events(all_events, scope=b.scope, categories=b.categories,
+                                       sources=b.sources, sports=b.sports)
         runs = dataclasses.replace(cfg, **overrides)
         res = await run_in_threadpool(scan, runs, events)
         state.last_scan_raw = res
-        state.last_scan = result_payload(res, cfg)
+        out = dict(result_payload(res, cfg))
+        out.update({
+            "scope": b.scope or "normal",
+            "categories": sorted(leagues.resolve_categories(b.scope, b.categories)),
+            "sources": sorted(leagues.resolve_sources(b.sources)),
+            "sports": b.sports or [],
+            "events_total": len(all_events),
+            "events_analysed": len(events),
+            "events_filtered": len(all_events) - len(events),
+        })
+        state.last_scan = out
         return state.last_scan
 
     @router.get("/scan/last", dependencies=guard)

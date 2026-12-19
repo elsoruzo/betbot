@@ -87,7 +87,7 @@ class FonbetFeed(Feed):
             stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start)) if start else ""
             out.append(Event(str(ev_id), str(sports.get(e.get("sportId"), "football")),
                              str(sports.get(e.get("sportId"), "")), e["team1"], e["team2"], stamp,
-                             {"fonbet": o}))
+                             {"fonbet": o}, source="fonbet"))
         return out
 
 

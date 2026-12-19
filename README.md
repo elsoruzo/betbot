@@ -265,6 +265,36 @@ five-league sample the blended model is roughly at market level and the pure mod
 worse. The app reports that instead of hiding it. A positive ROI with a confidence
 interval that spans zero is not proof of an edge.
 
+## League categories, sources and default scope
+
+Bookmaker lines include hundreds of minor competitions. Every stored event gets a
+deterministic `category` and `source` (`betbot/leagues.py`):
+
+| Category | In default scope | Examples |
+|---|---|---|
+| `top` | yes | EPL, La Liga, Serie A, Bundesliga, Ligue 1, RPL, UEFA cups, KHL, NHL, NBA |
+| `pro` | yes | second tiers of major countries, domestic cups, strong mid-size leagues |
+| `manual` | yes | events added via `/add`, `POST /api/events` or the Mini App |
+| `women`, `youth`, `friendly`, `esports`, `lower`, `other` | no | women's/youth/reserve leagues, friendlies, cyber, third tiers and below, exotic leagues |
+
+The `normal` scope (default for `/scan`, `/top`, `POST /api/scan`, `GET /api/top`) means
+`top + pro + manual`. Pass `all` (or explicit category ids such as `top,pro`) to widen it;
+`/events` and `GET /api/events` list all events by default and accept `scope`, `category`,
+`source`, `sport`, `country`, `league`, `q`, `sort` and `reverse` filters.
+
+Sources are shown per event and in `GET /api/config` / `GET /api/data`:
+`winline` (data_ng WebSocket), `fonbet` (line endpoint), `the-odds-api`, `football-data`,
+`openligadb`, `csv` and `manual`. Winline championship metadata (`idCountry`, `levelOnSite`,
+`idSortLevel`, `idSortNewLevel`) is parsed so ambiguous names like "Лига 1" or
+"Премьер Лига" are classified with their country. Events from older databases without
+country metadata are migrated conservatively (ambiguous names go to `other`) and are
+reclassified on the next feed refresh.
+
+The Winline refresh keeps a bounded sports mix (300 events: football 57% normal + 7% other
+categories, hockey 15%, basketball 10%, other sports up to 5% each, normal leagues first),
+so KHL, NHL, NBA, EPL, La Liga, Ligue 1, RPL and the UEFA cups are actually present in the
+store instead of the cap being filled by football-only or esports-only listings.
+
 ## LLM research
 
 `profiles.json` is a dict of named profiles. Any OpenAI-compatible endpoint works:
@@ -293,16 +323,16 @@ log-odds**, so the LLM can inform the price but never set it.
 |---|---|---|
 | GET | `/api/health` | public liveness |
 | GET | `/api/config` | books, limits, LLM profiles, feeds |
-| GET/POST | `/api/events` | list / add event + odds |
+| GET/POST | `/api/events` | list (with `scope/category/source/sport/country/q/sort` filters) / add event + odds |
 | DELETE | `/api/events/{id}` | remove |
 | POST | `/api/feeds/refresh` | pull configured feeds |
 | GET | `/api/data` | stored history summary + sources |
 | POST | `/api/data/collect` | download results/odds from football-data or OpenLigaDB |
 | POST | `/api/data/import` | import results CSV |
 | DELETE | `/api/data/results` | wipe stored historical results |
-| POST | `/api/scan` | value bets + arbs + MC |
+| POST | `/api/scan` | value bets + arbs + MC (`scope`, `categories`, `sources`, `sports`; default `normal`) |
 | GET | `/api/scan/last` | last result |
-| GET | `/api/top` | ranked most probable profitable bets |
+| GET | `/api/top` | ranked most probable profitable bets (`scope`, `categories`, `sources`, `sports`; default `normal`) |
 | GET | `/api/analysis/{event_id}` | regression, history, patterns, technical, conclusions |
 | GET | `/api/backtest` | walk-forward model vs closing odds |
 | GET | `/api/charts/{event_id}.svg` | analysis dashboard |

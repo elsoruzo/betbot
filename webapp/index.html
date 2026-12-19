@@ -122,6 +122,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
         <div><h2 style="margin:0" data-i18n="scan_title">Market scan</h2><div class="small muted" id="scanMeta" data-i18n="scan_meta_empty">no scan yet</div></div>
         <button class="primary" id="btnScan" data-i18n="btn_run_scan">Run scan</button>
       </div>
+      <div class="field" style="margin-top:10px"><label data-i18n="lbl_scope">League scope</label><select id="scanScope"></select></div>
       <div class="grid3" style="margin-top:12px">
         <div class="card" style="padding:10px;background:var(--panel2)"><div class="small muted" data-i18n="kpi_value">Value bets</div><b id="kpiBets">0</b></div>
         <div class="card" style="padding:10px;background:var(--panel2)"><div class="small muted" data-i18n="kpi_sure">Sure bets</div><b id="kpiArbs">0</b></div>
@@ -154,6 +155,19 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
         <div class="field"><label data-i18n="lbl_oa">Away odds</label><input id="fOa" inputmode="decimal" placeholder="3.10"></div>
       </div>
       <button class="primary" id="btnAdd" style="width:100%" data-i18n="btn_add_odds">Add odds</button>
+    </div>
+    <div class="card">
+      <h2 data-i18n="events_filter_title">Filters &amp; sorting</h2>
+      <div class="grid2">
+        <div class="field"><label data-i18n="lbl_scope">League scope</label><select id="eventsScope"></select></div>
+        <div class="field"><label data-i18n="lbl_category">Category</label><select id="eventsCategory"></select></div>
+      </div>
+      <div class="grid2">
+        <div class="field"><label data-i18n="lbl_source">Source site</label><select id="eventsSource"></select></div>
+        <div class="field"><label data-i18n="lbl_sort">Sort</label><select id="eventsSort"></select></div>
+      </div>
+      <div class="field"><label data-i18n="lbl_search">Search</label><input id="eventsSearch" data-i18n-placeholder="ph_search" placeholder="Team / league / country"></div>
+      <div class="small muted" id="eventsMeta"></div>
     </div>
     <div id="eventsBody"></div>
   </section>
@@ -215,6 +229,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
         <div><h2 style="margin:0" data-i18n="analysis_title">Analysis lab</h2><div class="small muted" id="dataMeta" data-i18n="data_meta_empty">no history yet</div></div>
         <button class="ghost sm" id="btnCollect" data-i18n="btn_collect">Collect data</button>
       </div>
+      <div class="field" style="margin-top:10px"><label data-i18n="lbl_scope">League scope</label><select id="topScope"></select></div>
       <div class="row" style="margin-top:10px">
         <button class="primary sm" id="btnTop" style="flex:1" data-i18n="btn_top">Rank profitable bets</button>
         <button class="ghost sm" id="btnBt" style="flex:1" data-i18n="btn_bt">Backtest</button>
@@ -224,6 +239,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
       </div>
     </div>
     <div id="topBody"></div>
+    <div class="card">
+      <h2 data-i18n="sources_title">Data sources &amp; categories</h2>
+      <div id="sourcesBody"></div>
+    </div>
     <div class="card">
       <h2 data-i18n="report_title">Event report</h2>
       <div class="field"><label data-i18n="lbl_stored_event">Stored event</label><select id="analysisEvent"></select></div>
@@ -324,7 +343,7 @@ const I18N = {
     collecting: 'Collecting', toast_collected: '+{added} matches ({total} total)',
     ranking: 'Ranking', testing: 'Testing',
     ranked_picks: 'Ranked picks',
-    ranked_meta: '{matches} matches in history · {events} events analysed',
+    ranked_meta: '{matches} matches in history · {events} of {total} events analysed ({scope})',
     empty_no_picks: 'No positive-EV price at the moment.<br>Passing is a valid position; the market may simply be efficient.',
     btn_full_report: 'Full report',
     ledger_bets: 'Bets', ledger_stake: 'stake {x}', ledger_pnl: 'PnL {x}',
@@ -375,6 +394,20 @@ const I18N = {
     calc_sim_label: 'Bets: probability, odds, stake (one per line)', calc_simulate: 'Simulate',
     lbl_mean: 'Mean', lbl_p5_short: '5th pct', lbl_p95_short: '95th pct',
     conf_high: 'high', conf_medium: 'medium', conf_low: 'low',
+    lbl_scope: 'League scope', lbl_category: 'Category', lbl_source: 'Source site',
+    lbl_sort: 'Sort', lbl_search: 'Search', ph_search: 'Team / league / country',
+    events_filter_title: 'Filters & sorting', all_sources: 'All sources',
+    scope_normal: 'Normal leagues (top / pro / manual)', scope_all: 'All leagues',
+    cat_top: 'Top leagues', cat_pro: 'Pro leagues & cups', cat_manual: 'Manual entries',
+    cat_lower: 'Lower divisions', cat_youth: 'Youth & reserves', cat_women: 'Women',
+    cat_friendly: 'Friendlies', cat_esports: 'Esports', cat_other: 'Other',
+    sort_start: 'Start time', sort_league: 'League A–Z', sort_category: 'Category',
+    sort_source: 'Source site', sort_sport: 'Sport', sort_country: 'Country',
+    events_meta: '{shown} of {total} events · scope: {scope}',
+    scan_scope_meta: '{n} of {total} events analysed · scope: {scope}',
+    sources_title: 'Data sources & categories',
+    sources_history: 'History sources', sources_events: 'Events by source site',
+    sources_categories: 'Events by category', sources_none: 'No events stored yet.',
     units_suffix: ''
   },
   ru: {
@@ -439,7 +472,7 @@ const I18N = {
     collecting: 'Загрузка', toast_collected: '+{added} матчей (всего {total})',
     ranking: 'Ранжирование', testing: 'Тестирование',
     ranked_picks: 'Лучшие ставки',
-    ranked_meta: 'матчей в истории: {matches} · проанализировано событий: {events}',
+    ranked_meta: 'матчей в истории: {matches} · проанализировано событий: {events} из {total} ({scope})',
     empty_no_picks: 'Сейчас нет цен с положительным EV.<br>Пропуск — тоже позиция; рынок может быть просто эффективным.',
     btn_full_report: 'Полный отчёт',
     ledger_bets: 'Ставки', ledger_stake: 'ставка {x}', ledger_pnl: 'PnL {x}',
@@ -490,6 +523,20 @@ const I18N = {
     calc_sim_label: 'Ставки: вероятность, коэффициент, сумма (по одной в строке)', calc_simulate: 'Симулировать',
     lbl_mean: 'Среднее', lbl_p5_short: '5-й процентиль', lbl_p95_short: '95-й процентиль',
     conf_high: 'высокая', conf_medium: 'средняя', conf_low: 'низкая',
+    lbl_scope: 'Лиги', lbl_category: 'Категория', lbl_source: 'Сайт-источник',
+    lbl_sort: 'Сортировка', lbl_search: 'Поиск', ph_search: 'Команда / лига / страна',
+    events_filter_title: 'Фильтры и сортировка', all_sources: 'Все источники',
+    scope_normal: 'Нормальные лиги (топ / про / ручные)', scope_all: 'Все лиги',
+    cat_top: 'Топ-лиги', cat_pro: 'Про-лиги и кубки', cat_manual: 'Ручные события',
+    cat_lower: 'Низшие дивизионы', cat_youth: 'Молодёжные и резерв', cat_women: 'Женские',
+    cat_friendly: 'Товарищеские', cat_esports: 'Киберспорт', cat_other: 'Прочее',
+    sort_start: 'Время начала', sort_league: 'Лига А–Я', sort_category: 'Категория',
+    sort_source: 'Сайт-источник', sort_sport: 'Вид спорта', sort_country: 'Страна',
+    events_meta: 'Показано {shown} из {total} событий · лиги: {scope}',
+    scan_scope_meta: 'Проанализировано {n} из {total} событий · лиги: {scope}',
+    sources_title: 'Источники данных и категории',
+    sources_history: 'Источники истории', sources_events: 'События по сайтам-источникам',
+    sources_categories: 'События по категориям', sources_none: 'Событий пока нет.',
     units_suffix: ''
   }
 };
@@ -550,6 +597,9 @@ const S = {
   lastScan: null,
   view: 'scan',
   calc: 'arb',
+  scanScope: 'normal',
+  topScope: 'normal',
+  events: {scope: 'all', category: '', source: '', sort: 'start', q: ''},
 };
 
 const $ = id => document.getElementById(id);
@@ -636,6 +686,74 @@ function renderConfig() {
   $('llmNote').textContent = (c.llm.profiles || []).length
     ? T('research_note_capped')
     : T('no_profiles_note');
+  fillFilterControls();
+}
+
+const SCOPE_VALUES = ['normal','all','top','pro','manual','lower','youth','women','friendly','esports','other'];
+function scopeLabel(v) {
+  v = String(v || '').toLowerCase();
+  if (v === 'normal') return T('scope_normal');
+  if (v === 'all') return T('scope_all');
+  const k = 'cat_' + v;
+  const tr = T(k);
+  return tr === k ? v : tr;
+}
+function fillScopeSelect(id, def) {
+  const sel = $(id); if (!sel) return;
+  sel.innerHTML = SCOPE_VALUES.map(v => `<option value="${v}">${esc(scopeLabel(v))}</option>`).join('');
+  sel.value = def || 'normal';
+}
+function fillFilterControls() {
+  fillScopeSelect('scanScope', S.scanScope || 'normal');
+  fillScopeSelect('topScope', S.topScope || 'normal');
+  fillScopeSelect('eventsScope', S.events.scope);
+  const catSel = $('eventsCategory');
+  if (catSel) {
+    const cats = (S.config && S.config.categories) || SCOPE_VALUES.slice(2).map(id => ({id}));
+    catSel.innerHTML = `<option value="">${esc(T('scope_all'))}</option>` + cats.map(c =>
+      `<option value="${esc(c.id)}">${esc(c.id ? (LANG === 'ru' ? c.name_ru : c.name_en) : scopeLabel(c))}</option>`).join('');
+    catSel.value = S.events.category;
+    catSel.onchange = () => {
+      S.events.category = catSel.value;
+      if (catSel.value) {
+        S.events.scope = 'all';
+        if ($('eventsScope')) $('eventsScope').value = 'all';
+      }
+      loadEvents();
+    };
+  }
+  const srcSel = $('eventsSource');
+  if (srcSel) {
+    const srcs = (S.config && S.config.sources) || [];
+    srcSel.innerHTML = `<option value="">${esc(T('all_sources'))}</option>` + srcs.map(s =>
+      `<option value="${esc(s.id)}">${esc(s.name)}${s.site ? ' · ' + esc(s.site.replace(/^https?:\/\//, '')) : ''}</option>`).join('');
+    srcSel.value = S.events.source;
+    srcSel.onchange = () => { S.events.source = srcSel.value; loadEvents(); };
+  }
+  const sortSel = $('eventsSort');
+  if (sortSel) {
+    const opts = [['start','sort_start'],['league','sort_league'],['category','sort_category'],
+                  ['source','sort_source'],['sport','sort_sport'],['country','sort_country']];
+    sortSel.innerHTML = opts.map(([v,k]) => `<option value="${v}">${esc(T(k))}</option>`).join('');
+    sortSel.value = S.events.sort;
+    sortSel.onchange = () => { S.events.sort = sortSel.value; loadEvents(); };
+  }
+  const scSel = $('eventsScope');
+  if (scSel) scSel.onchange = () => {
+    S.events.scope = scSel.value;
+    if (S.events.category) { S.events.category = ''; if ($('eventsCategory')) $('eventsCategory').value = ''; }
+    loadEvents();
+  };
+  const searchEl = $('eventsSearch');
+  if (searchEl) {
+    searchEl.value = S.events.q || '';
+    let h = null;
+    searchEl.oninput = () => { clearTimeout(h); S.events.q = searchEl.value.trim(); h = setTimeout(loadEvents, 250); };
+  }
+  const scanSel = $('scanScope');
+  if (scanSel) scanSel.onchange = () => { S.scanScope = scanSel.value; };
+  const topSel = $('topScope');
+  if (topSel) topSel.onchange = () => { S.topScope = topSel.value; };
 }
 
 // ---- navigation -------------------------------------------------------
@@ -652,7 +770,8 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 $('btnScan').onclick = async () => {
   const b = $('btnScan'); b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('scanning'));
   try {
-    const res = await api('/scan', {method:'POST', body:'{}'});
+    const scope = $('scanScope').value || 'normal';
+    const res = await api('/scan', {method:'POST', body: JSON.stringify({scope})});
     S.lastScan = res; renderScan(res);
     toast(T('toast_scan_result', {bets: res.bets.length, arbs: res.arbs.length}));
   } catch(e) { toast(e.message); }
@@ -667,7 +786,10 @@ function renderScan(res) {
   $('kpiBets').textContent = res.bets.length;
   $('kpiArbs').textContent = res.arbs.length;
   $('kpiP').textContent = res.sim ? Math.round(100 * res.sim.p_profit) + '%' : '—';
-  $('scanMeta').textContent = T('scan_events_analysed', {n: res.analyses.length});
+  $('scanMeta').textContent = res.events_total != null
+    ? T('scan_scope_meta', {n: res.events_analysed != null ? res.events_analysed : res.analyses.length,
+                            total: res.events_total, scope: scopeLabel(res.scope || 'normal')})
+    : T('scan_events_analysed', {n: res.analyses.length});
   const out = [];
   res.arbs.forEach(a => {
     const legs = a.arb.legs.map(l => `${esc(outcomeLabel(l.outcome))} @ ${l.odds} <span class="muted">${esc(l.book)}</span> (${pct(l.share)})`).join('<br>');
@@ -754,8 +876,17 @@ async function openResearch(eventId) {
 // ---- events -----------------------------------------------------------
 async function loadEvents() {
   try {
-    const res = await api('/events');
+    const p = new URLSearchParams();
+    p.set('scope', S.events.scope || 'all');
+    p.set('sort', S.events.sort || 'start');
+    if (S.events.category) p.set('category', S.events.category);
+    if (S.events.source) p.set('source', S.events.source);
+    if (S.events.q) p.set('q', S.events.q);
+    const res = await api('/events?' + p.toString());
     const evs = res.events || [];
+    const total = res.total != null ? res.total : evs.length;
+    if ($('eventsMeta')) $('eventsMeta').textContent = T('events_meta', {
+      shown: evs.length, total, scope: scopeLabel(S.events.scope || 'all')});
     if (!evs.length) {
       $('eventsBody').innerHTML = `<div class="card"><div class="empty">${T('events_empty')}</div></div>`;
       return;
@@ -763,8 +894,14 @@ async function loadEvents() {
     $('eventsBody').innerHTML = `<div class="card"><h2>${esc(T('events_stored', {n: evs.length}))}</h2>${evs.map(e => {
       const prices = Object.entries(e.books).map(([b,o]) =>
         `<div class="kv"><span>${esc(b)}</span><b>${['home','draw','away'].filter(k=>o[k]).map(k=>o[k].toFixed(2)).join(' / ')}</b></div>`).join('');
+      const cat = LANG === 'ru' ? (e.category_name_ru || e.category) : (e.category_name_en || e.category);
+      const srcLabel = e.source_site
+        ? `<a href="${esc(e.source_site)}" target="_blank" rel="noopener" style="color:var(--accent2);text-decoration:none">${esc(e.source_name || e.source)}</a>`
+        : esc(e.source_name || e.source || '');
+      const where = [e.league || e.sport, e.country].filter(Boolean).join(', ');
       return `<div class="bet"><div class="top"><div><div class="ev">${esc(e.label)}</div>
-        <div class="meta">${esc(e.league || e.sport)} ${e.is_target?'<span class="pill ok">'+esc(T('pill_target'))+'</span>':''}</div></div>
+        <div class="meta">${esc(where)} ${e.is_target?'<span class="pill ok">'+esc(T('pill_target'))+'</span>':''}</div>
+        <div class="meta" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${cat?`<span class="pill">${esc(cat)}</span>`:''}<span class="pill">${srcLabel}</span>${e.country?'<span class="pill">'+esc(e.country)+'</span>':''}</div></div>
         <button class="danger sm" data-del="${esc(e.id)}">✕</button></div>
         <div style="margin-top:8px">${prices || '<span class="muted small">'+esc(T('no_odds'))+'</span>'}</div></div>`;
     }).join('')}</div>`;
@@ -857,12 +994,36 @@ async function loadAnalysis() {
       ? T('data_meta', {n: d.results, w: d.with_closing_odds, l: d.leagues.length})
       : T('no_history_yet');
     const ev = await api('/events');
+    renderSources(d, ev);
     const sel = $('analysisEvent'), cur = sel.value;
     sel.innerHTML = (ev.events || []).map(e =>
       `<option value="${esc(e.id)}">${esc(e.label)}${e.league ? ' · ' + esc(e.league) : ''}</option>`).join('')
       || `<option value="">${esc(T('no_events_stored'))}</option>`;
     if (cur) sel.value = cur;
   } catch (e) { if (e.message !== 'locked') console.warn(e); }
+}
+
+function sourceLink(name, site) {
+  return site
+    ? `<a href="${esc(site)}" target="_blank" rel="noopener" style="color:var(--accent2);text-decoration:none">${esc(name)}</a>`
+    : esc(name);
+}
+
+function renderSources(data, ev) {
+  const el = $('sourcesBody'); if (!el) return;
+  const sum = (ev && ev.summary) || {};
+  const hist = (data.sources || []).map(s =>
+    `<span class="pill">${sourceLink(s.name, s.site)}</span>`).join('');
+  const srcs = (sum.sources || []).filter(s => s.count > 0).map(s =>
+    `<span class="pill">${sourceLink(s.name, s.site)} · ${s.count}</span>`).join('');
+  const cats = (sum.categories || []).filter(c => c.count > 0).map(c =>
+    `<span class="pill">${esc(LANG === 'ru' ? c.name_ru : c.name_en)} · ${c.count}</span>`).join('');
+  const block = (label, pills) => pills
+    ? `<div class="small muted" style="margin-top:8px">${esc(T(label))}</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:5px">${pills}</div>`
+    : '';
+  el.innerHTML = block('sources_history', hist)
+    + (srcs || cats ? block('sources_events', srcs) + block('sources_categories', cats)
+                    : `<div class="empty">${esc(T('sources_none'))}</div>`);
 }
 
 $('btnCollect').onclick = async () => {
@@ -881,7 +1042,10 @@ $('btnCollect').onclick = async () => {
 $('btnTop').onclick = async () => {
   const b = $('btnTop');
   b.disabled = true; b.innerHTML = '<span class="spinner"></span>' + esc(T('ranking'));
-  try { renderTop(await api('/top?limit=8')); }
+  try {
+    const scope = $('topScope').value || 'normal';
+    renderTop(await api('/top?limit=8&scope=' + encodeURIComponent(scope)));
+  }
   catch (e) { toast(e.message); }
   b.disabled = false; b.textContent = T('btn_top');
 };
@@ -903,7 +1067,9 @@ $('btnAnalyse').onclick = () => {
 function renderTop(res) {
   const out = [`<div class="card"><h2>${esc(T('ranked_picks'))}</h2>
     <div class="note">${esc(res.conclusions[0] || '')}</div>
-    <div class="small muted" style="margin-top:6px">${esc(T('ranked_meta', {matches: res.matches_in_history, events: res.events_analysed}))}</div></div>`];
+    <div class="small muted" style="margin-top:6px">${esc(T('ranked_meta', {matches: res.matches_in_history,
+      events: res.events_analysed, total: res.events_total != null ? res.events_total : res.events_analysed,
+      scope: scopeLabel(res.scope || 'normal')}))}</div></div>`];
   if (!res.picks.length) {
     out.push(`<div class="card"><div class="empty">${T('empty_no_picks')}</div></div>`);
   }

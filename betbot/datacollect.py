@@ -227,9 +227,13 @@ def collect(store: Store, source: str = "football-data", leagues=None, seasons=N
 def sources() -> list:
     return [
         {"id": "football-data", "name": "football-data.co.uk",
+         "site": "https://www.football-data.co.uk", "kind": "history",
          "description": "Results + closing odds, top European leagues, no key",
+         "description_ru": "Результаты и закрывающие коэффициенты топ-лиг Европы, без ключа",
          "leagues": FOOTBALL_DATA_LEAGUES, "seasons": ["2627", "2526", "2425", "2324"]},
         {"id": "openligadb", "name": "OpenLigaDB",
+         "site": "https://www.openligadb.de", "kind": "history",
          "description": "German leagues, results only, no key",
+         "description_ru": "Немецкие лиги, только результаты, без ключа",
          "leagues": OPENLIGADB_LEAGUES, "seasons": [2026, 2025, 2024, 2023]},
     ]

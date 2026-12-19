@@ -18,7 +18,7 @@ import math
 import time
 from collections import defaultdict
 
-from . import models, stats
+from . import leagues, models, stats
 from .mathx import devig_power, kelly_fraction, log_pool
 from .unstable import weight_for_book
 from .odds import Event
@@ -770,8 +770,9 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
                        "confidence interval and the realized ROI are the honest measures.")
 
     return {
-        "event": {"id": event.id, "label": event.label, "league": event.league,
-                  "home": event.home, "away": event.away, "start": event.start},
+        "event": {**{"id": event.id, "label": event.label, "league": event.league,
+                     "home": event.home, "away": event.away, "start": event.start},
+                  **leagues.event_taxonomy(event)},
         "generated": int(time.time()),
         "market": {"keys": market["keys"],
                    "probs": {k: round(v, 5) for k, v in zip(ORDER, market["probs"])}
@@ -808,7 +809,9 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
 # -------------------------------------------------------------------- ranking ---
 
 def rank_events(store, cfg, prepared=None, limit: int = 8,
-                backtest_result=None) -> dict:
+                backtest_result=None, scope: str = "normal", categories=None,
+                sources=None, sports=None) -> dict:
+    from . import leagues
     # Load book stability status for down-weighting.
     try:
         cfg._book_status = {r["book"]: {"unstable": bool(r["unstable"])}
@@ -820,7 +823,9 @@ def rank_events(store, cfg, prepared=None, limit: int = 8,
     if backtest_result is None:
         backtest_result = backtest(store.results(), prepared_rows=prepared["rows"],
                                    w_market=cfg.w_market)
-    events = store.events()
+    all_events = store.events()
+    events = leagues.filter_events(all_events, scope=scope, categories=categories,
+                                   sources=sources, sports=sports)
     picks, skipped = [], []
     for ev in events:
         try:
@@ -852,6 +857,8 @@ def rank_events(store, cfg, prepared=None, limit: int = 8,
         if len(top) >= limit:
             break
     return {"generated": int(time.time()), "events_analysed": len(events),
+            "events_total": len(all_events), "scope": scope,
+            "categories": sorted(leagues.resolve_categories(scope, categories)),
             "matches_in_history": len(prepared["rows"]),
             "picks": top, "skipped": skipped,
             "conclusions": _ranking_text(top, prepared)}

@@ -17,6 +17,7 @@ from .llm import LLM, LLMError, load_profiles, news, research, tilt_from_researc
 from .store import Store
 from . import analysis as deep
 from . import datacollect
+from . import leagues
 
 from .i18n import lang_from_telegram, t
 from .public_url import stable_webapp_url
@@ -138,9 +139,14 @@ class Bot:
         self.say(chat, ("Tap to open:" if lang != "ru" else "Нажмите, чтобы открыть:"), kb)
 
     def c_scan(self, chat, arg):
-        events = self.store.events()
+        lang = self._langs.get(chat) or self._last_lang
+        all_events = self.store.events()
+        if not all_events:
+            return self.say(chat, t(lang, "no_events"))
+        scope = (arg or "").strip() or "normal"
+        events = leagues.filter_events(all_events, scope=scope)
         if not events:
-            return self.say(chat, t(self._last_lang, "no_events") )
+            return self.say(chat, t(lang, "no_scope_events", scope=scope, n=len(all_events)))
         res = scan(self.cfg, events)
         self.last = res
         out = []
@@ -157,19 +163,32 @@ class Bot:
             out.append(f"Bundle MC (my probabilities assumed true): P(profit)={s['p_profit']:.0%}, "
                        f"mean={s['mean_pnl']:+.1f}, 5th pct={s['p5']:+.1f}, worst={s['worst']:+.1f}. "
                        "Not 100%.")
+        if len(events) != len(all_events):
+            out.append(t(lang, "scope_line", scope=scope, shown=len(events), total=len(all_events)))
         self.say(chat, "\n".join(out) or f"No value in {len(res['analyses'])} events.")
 
     def c_events(self, chat, arg):
-        events = self.store.events()
+        lang = self._langs.get(chat) or self._last_lang
+        all_events = self.store.events()
+        if not all_events:
+            return self.say(chat, t(lang, "no_events"))
+        scope = (arg or "").strip() or "all"
+        events = leagues.filter_events(all_events, scope=scope)
         if not events:
-            return self.say(chat, t(self._last_lang, "no_events"))
+            return self.say(chat, t(lang, "no_scope_events", scope=scope, n=len(all_events)))
         lines = []
         for ev in events[:25]:
+            tax = leagues.event_taxonomy(ev)
+            cat = tax["category_name_ru"] if lang == "ru" else tax["category_name_en"]
             prices = " | ".join(
                 f"{b}: " + "/".join(f"{o.get(k):.2f}" for k in ("home", "draw", "away") if o.get(k))
                 for b, o in ev.books.items())
-            lines.append(f"{ev.label} ({ev.league or ev.sport})\n  {prices or 'no odds'}")
-        self.say(chat, "\n".join(lines) + (f"\n... and {len(events) - 25} more" if len(events) > 25 else ""))
+            where = ev.league or ev.sport
+            if ev.country:
+                where += f", {ev.country}"
+            lines.append(f"[{cat} · {tax['source_name']}] {ev.label} ({where})\n  {prices or 'no odds'}")
+        more = len(events) - 25
+        self.say(chat, "\n".join(lines) + (f"\n... and {more} more" if more > 0 else ""))
 
     def c_collect(self, chat, arg):
         league = (arg.strip().split() or ["E0"])[0]
@@ -203,7 +222,9 @@ class Bot:
             return self.say(chat,
                               ("Not enough history yet. Run /collect E0 (or import a CSV), then /top again." if self._last_lang != "ru"
                                else "Недостаточно истории. Запустите /collect E0 (или импортируйте CSV), а затем /top снова."))
-        res = deep.rank_events(self.store, self.cfg, prepared, limit=5, backtest_result=bt)
+        scope = (arg or "").strip() or "normal"
+        res = deep.rank_events(self.store, self.cfg, prepared, limit=5, backtest_result=bt,
+                               scope=scope)
         lines = [res["conclusions"][1] if res["picks"] else res["conclusions"][0]]
         for i, p in enumerate(res["picks"], 1):
             lines.append(f"{i}. {p['event']['home']} - {p['event']['away']}: "
@@ -357,7 +378,8 @@ class Bot:
             from .odds import Event
             self.store.upsert(Event(row["event_id"], row["sport"], row["league"], home, away, "",
                                     {row["bookmaker"]: {k.replace("o_", ""): v
-                                     for k, v in row.items() if k.startswith("o_")}}))
+                                     for k, v in row.items() if k.startswith("o_")}},
+                                    source="manual"))
             self.say(chat,
                       ("Added. Add the same match for 2+ bookmakers, ideally a sharp reference too, "
                        "then /scan." if self._last_lang != "ru"

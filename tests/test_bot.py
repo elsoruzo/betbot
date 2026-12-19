@@ -82,3 +82,46 @@ def test_lang_override_beats_telegram_language(bot):
     bot.handle({"message": {"text": "/start", "chat": {"id": 8},
                             "from": {"id": 2, "language_code": "ru"}}})
     assert "анализ вероятностей" in text_of(bot)
+
+
+def test_scan_scope_and_events_taxonomy(bot):
+    from betbot.odds import Event
+    bot.store.upsert(Event("w1", "football", "Терсера", "A", "B", "2026-12-18T12:00:00Z",
+                           {"winline": {"home": 2.0, "draw": 3.2, "away": 3.6}},
+                           source="winline", country="Испания"))
+    bot.handle({"message": {"text": "/scan", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "No events in scope 'normal' (1 stored)" in out
+
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/scan all", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "A - B" in out or "No value" in out
+    assert "League scope" not in out
+
+    bot.handle({"message": {"text": "/add Zenit - Spartak | fonbet | 2.40 3.30 3.10",
+                            "chat": {"id": 7}, "from": {"id": 1}}})
+    bot.handle({"message": {"text": "/add Zenit - Spartak | winline | 2.55 3.40 3.00",
+                            "chat": {"id": 7}, "from": {"id": 1}}})
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/scan", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "Zenit - Spartak" in out
+    assert "League scope: normal" in out and "1 of 2 events" in out
+
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/events", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "A - B" in out and "Терсера" in out and "Испания" in out
+    assert "Lower divisions" in out and "Winline" in out
+    assert "Zenit - Spartak" in out and "Manual entries" in out and "Manual entry" in out
+
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/events lower", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "A - B" in out and "Zenit - Spartak" not in out
+
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/events top", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "No events in scope 'top'" in out

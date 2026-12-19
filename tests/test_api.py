@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from betbot.api import AppState, make_router, telegram_user
 from betbot.config import Config
 from betbot.ledger import Ledger
-from betbot.odds import load_csv
+from betbot.odds import Event, load_csv
 from betbot.store import Store
 
 
@@ -149,3 +149,100 @@ def test_import_and_clear_results(tmp_path):
         assert client.get("/api/data").json()["results"] == 1
         assert client.delete("/api/data/results").status_code == 200
         assert store.result_count() == 0
+
+
+def test_taxonomy_filters_events_and_data(tmp_path):
+    client, store, _ = build(tmp_path)
+    with client:
+        config = client.get("/api/config").json()
+        assert config["default_scope"] == "normal"
+        assert config["default_categories"] == ["top", "pro", "manual"]
+        assert [c["id"] for c in config["categories"]][:3] == ["top", "pro", "manual"]
+        srcs = {s["id"]: s for s in config["sources"]}
+        assert {"winline", "fonbet", "the-odds-api", "csv", "manual"} <= set(srcs)
+        assert srcs["winline"]["site"] == "https://winline.ru"
+
+        # sample CSV events: top leagues, csv source
+        listed = client.get("/api/events").json()
+        assert listed["count"] == listed["total"] == 3
+        assert all(e["category"] == "top" and e["source"] == "csv"
+                   for e in listed["events"])
+
+        # feed event outside the normal scope, hockey top event, and manual entry
+        store.upsert(Event("w1", "football", "Терсера", "A", "B", "2026-12-18T12:00:00Z",
+                           {"winline": {"home": 2.0, "draw": 3.2, "away": 3.6}},
+                           source="winline", country="Испания"))
+        store.upsert(Event("w2", "hockey", "КХЛ", "SKA", "CSKA", "2026-12-17T17:00:00Z",
+                           {"winline": {"home": 2.1, "draw": 4.0, "away": 3.0}},
+                           source="winline", country="Россия"))
+        added = client.post("/api/events", json={
+            "home": "Zenit", "away": "Spartak", "league": "Custom", "sport": "football",
+            "start": "2026-12-21T18:00:00Z",
+            "odds": [{"book": "fonbet", "home": 2.4, "draw": 3.3, "away": 3.1}]})
+        assert added.status_code == 200, added.text
+        ev = added.json()["event"]
+        assert (ev["category"], ev["source"], ev["source_site"]) == ("manual", "manual", "")
+        assert ev["source_name"] == "Manual entry"
+
+        normal = client.get("/api/events", params={"scope": "normal"}).json()
+        assert normal["total"] == 6 and normal["count"] == 5
+        assert "w1" not in {e["id"] for e in normal["events"]}
+        assert normal["filters"]["sort"] == "start"
+        cats = {c["id"]: c["count"] for c in normal["summary"]["categories"]}
+        assert cats["top"] == 4 and cats["manual"] == 1
+        assert cats["lower"] == 0
+
+        lower = client.get("/api/events", params={"scope": "lower"}).json()
+        assert [e["id"] for e in lower["events"]] == ["w1"]
+        assert lower["events"][0]["category_name"] == "Lower divisions"
+        assert lower["events"][0]["source_site"] == "https://winline.ru"
+        assert client.get("/api/events", params={"scope": "all"}).json()["count"] == 6
+        assert client.get("/api/events", params={"category": "lower"}).json()["count"] == 1
+        src = client.get("/api/events", params={"sources": "winline"}).json()
+        assert {e["id"] for e in src["events"]} == {"w1", "w2"}
+        assert client.get("/api/events", params={"source": "csv", "scope": "all"}).json()["count"] == 3
+        sport = client.get("/api/events", params={"scope": "all", "sport": "hockey"}).json()
+        assert [e["id"] for e in sport["events"]] == ["w2"]
+        country = client.get("/api/events", params={"scope": "all", "country": "Испания"}).json()
+        assert [e["id"] for e in country["events"]] == ["w1"]
+        searched = client.get("/api/events", params={"scope": "all", "q": "терсера"}).json()
+        assert [e["id"] for e in searched["events"]] == ["w1"]
+
+        data = client.get("/api/data").json()
+        assert len(data["categories"]) == 9 and data["event_sources"]
+
+
+def test_scan_and_top_filter_by_scope(tmp_path):
+    client, store, _ = build(tmp_path)
+    with client:
+        store.upsert(Event("w1", "football", "Терсера", "A", "B", "2026-12-18T12:00:00Z",
+                           {"winline": {"home": 2.0, "draw": 3.2, "away": 3.6}},
+                           source="winline", country="Испания"))
+        default = client.post("/api/scan", json={})
+        assert default.status_code == 200, default.text
+        d = default.json()
+        assert d["scope"] == "normal"
+        assert d["categories"] == ["manual", "pro", "top"]
+        assert d["events_total"] == 4 and d["events_analysed"] == 3 and d["events_filtered"] == 1
+        assert d["arbs"], "sample arb should survive the default normal scope"
+
+        every = client.post("/api/scan", json={"scope": "all"}).json()
+        assert every["events_analysed"] == 4 and every["events_filtered"] == 0
+        assert client.get("/api/scan/last").json()["scope"] == "all"
+
+        lower = client.post("/api/scan", json={"scope": "lower"}).json()
+        assert lower["events_analysed"] == 1 and lower["categories"] == ["lower"]
+        assert not lower["arbs"] and [a["event"]["id"] for a in lower["analyses"]] == ["w1"]
+
+        by_source = client.post("/api/scan", json={"scope": "all", "sources": ["winline"]}).json()
+        assert by_source["events_analysed"] == 1 and by_source["sources"] == ["winline"]
+        by_sport = client.post("/api/scan", json={"scope": "all", "sports": ["tennis"]}).json()
+        assert by_sport["events_analysed"] == 1
+
+        top_default = client.get("/api/top").json()
+        assert top_default["scope"] == "normal"
+        assert top_default["events_total"] == 4 and top_default["events_analysed"] == 3
+        top_all = client.get("/api/top", params={"scope": "all"}).json()
+        assert top_all["events_analysed"] == 4
+        top_lower = client.get("/api/top", params={"scope": "lower"}).json()
+        assert top_lower["events_analysed"] == 1 and top_lower["categories"] == ["lower"]
