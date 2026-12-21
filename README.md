@@ -122,6 +122,7 @@ a **private Hugging Face Dataset** and restored on cold start:
    | `HF_DATA_REPO`, `HF_TOKEN` | private dataset with the SQLite snapshot |
    | `HF_RESTORE` | `1` (default) — restore before opening SQLite |
    | `HF_SYNC_BACKUP` | `1` — snapshot synchronously inside mutating requests |
+   | `HF_SYNC_CHECK_INTERVAL` | `1.0` (default) — minimum seconds between remote revision checks |
    | `STORE_PATH`, `DB_PATH` | `/tmp/events.db`, `/tmp/ledger.db` |
    | `HF_HOME` | `/tmp/hf-home` (writable cache; the code also falls back to temp) |
    | `BETBOT_TELEGRAM_SETUP` | `1` for the first boot, then `0` (see below) |
@@ -154,6 +155,15 @@ relied on because Vercel freezes them after the request. `huggingface_hub` 2.x u
 `httpx2`; both `httpx*`/`httpcore*` loggers are silenced so request URLs (Telegram bot
 token URLs, signed download URLs) never reach logs. Hub telemetry and progress bars
 are disabled too.
+
+Vercel can keep several function instances warm at once, each with its own `/tmp` copy
+of SQLite. To keep paper-bet edits/deletes and `/add` visible across them, the request
+middleware calls `hf_data.sync_if_configured()` before every `/api/*` request (except
+`/api/health`) and before `/telegram/webhook`: it compares the dataset's current commit
+with a lightweight HEAD check (throttled by `HF_SYNC_CHECK_INTERVAL`), and only when a
+newer commit exists downloads the snapshot and copies changed databases in place with
+SQLite's online backup API (unchanged archives are skipped by manifest digest). Local
+changes that failed to upload are kept and pushed first instead of being overwritten.
 
 Limits to keep in mind: 300 s function duration, 4.5 MB request body, 2 GB RAM,
 ephemeral `/tmp`, and functions scale to zero (cold starts re-download the snapshot).

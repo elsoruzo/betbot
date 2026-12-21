@@ -111,11 +111,25 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="BetBot", version="2.0.0", lifespan=lifespan)
 
 
+def _sync_before_request() -> None:
+    """Pick up paper bets and events written by other serverless instances."""
+    try:
+        result = hf_data.sync_if_configured(store, ledger)
+        applied = result.get("applied") or {}
+        if applied.get(hf_data.STORE_ARC) not in (None, "unchanged"):
+            state.invalidate()
+    except Exception as ex:  # noqa: BLE001 - a sync hiccup must not break the API
+        print(f"[hf_data] request sync failed: {hf_data._safe_error(ex)[:200]}", flush=True)
+
+
 @app.middleware("http")
 async def quiet_http_logs_middleware(request: Request, call_next):
     # Re-apply per request: some serverless runtimes reconfigure logging after
     # the application module is imported.
     _silence_http_logs()
+    path = request.url.path
+    if (path.startswith("/api/") and path != "/api/health") or path == "/telegram/webhook":
+        await run_in_threadpool(_sync_before_request)
     return await call_next(request)
 
 

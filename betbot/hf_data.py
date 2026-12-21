@@ -33,6 +33,16 @@ STORE_ARC = "store.db"
 LEDGER_ARC = "ledger.db"
 _ALLOWED = {STORE_ARC, LEDGER_ARC, "manifest.json"}
 _TRUE = ("1", "true", "yes", "on")
+_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+_SNAPSHOT_COMMIT_RE = re.compile(r"snapshots[/\\]([0-9a-f]{40})[/\\]")
+
+# Remote snapshot this process is known to match. Serverless hosts can run
+# several instances at once; each one checks this revision before serving an
+# API request and pulls a newer snapshot written by another instance.
+_SYNC_LOCK = threading.Lock()
+_LAST_REMOTE_SHA: str | None = None
+_LAST_REMOTE_MANIFEST: dict | None = None
+_LAST_CHECK = 0.0
 
 
 def _prepare_hf_home() -> None:
@@ -193,8 +203,139 @@ def restore_from_zip_bytes(data: bytes, store_path: str, db_path: str) -> dict:
     return result
 
 
+def _reset_sync_state() -> None:
+    """Forget the remote revision seen by this process (used by tests)."""
+    global _LAST_REMOTE_SHA, _LAST_REMOTE_MANIFEST, _LAST_CHECK
+    with _SYNC_LOCK:
+        _LAST_REMOTE_SHA = None
+        _LAST_REMOTE_MANIFEST = None
+        _LAST_CHECK = 0.0
+
+
+def _endpoint() -> str:
+    return (os.getenv("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+
+
+def _remote_revision() -> str:
+    """Current commit of the snapshot file (one HEAD request, no download)."""
+    from huggingface_hub import get_hf_file_metadata
+
+    url = f"{_endpoint()}/datasets/{_repo()}/resolve/main/{ZIP_NAME}"
+    meta = get_hf_file_metadata(url, token=_token(), timeout=10)
+    return str(getattr(meta, "commit_hash", "") or getattr(meta, "etag", "") or "")
+
+
+def _apply_snapshot_to_connections(data: bytes, targets: list,
+                                   previous_manifest: dict | None = None) -> tuple[dict, dict]:
+    """Copy snapshot databases into already-open SQLite connections.
+
+    ``targets`` is a list of ``(archive_name, connection, lock)``. The online
+    backup API replaces the database content in place, so open connections
+    (and their WAL files) stay valid. Archives whose digest did not change
+    since ``previous_manifest`` are skipped to avoid needless replacements.
+    """
+    applied: dict = {}
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = set(zf.namelist())
+        manifest: dict = {}
+        if "manifest.json" in names:
+            try:
+                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                manifest = {}
+        prev_digests = (previous_manifest or {}).get("digests") or {}
+        new_digests = manifest.get("digests") or {}
+        with tempfile.TemporaryDirectory(prefix="betbot-sync-") as tmp:
+            for arc, conn, lock in targets:
+                if arc not in names or arc not in _ALLOWED:
+                    continue
+                if arc in prev_digests and new_digests.get(arc) == prev_digests.get(arc):
+                    applied[arc] = "unchanged"
+                    continue
+                payload = zf.read(arc)
+                dst = os.path.join(tmp, arc)
+                Path(dst).write_bytes(payload)
+                src = sqlite3.connect(dst)
+                try:
+                    with lock:
+                        src.backup(conn)
+                finally:
+                    src.close()
+                applied[arc] = len(payload)
+    return manifest, applied
+
+
+def sync_if_configured(store=None, ledger=None, *, force: bool = False) -> dict:
+    """Pull a newer snapshot from the dataset before serving a request.
+
+    Only active with synchronous backups enabled (serverless hosts). The
+    check is cheap (HEAD) and throttled by ``HF_SYNC_CHECK_INTERVAL`` seconds;
+    a download happens only when another instance published a new commit.
+    Local changes that have not been uploaded yet are never overwritten.
+    """
+    global _LAST_REMOTE_SHA, _LAST_REMOTE_MANIFEST, _LAST_CHECK
+    if not _enabled() or not _bool_env("HF_RESTORE", True):
+        return {"skipped": "disabled"}
+    if not _sync_enabled():
+        return {"skipped": "async"}
+    interval = _float_env("HF_SYNC_CHECK_INTERVAL", 1.0, minimum=0.0)
+    if not force and _LAST_CHECK and time.time() - _LAST_CHECK < interval:
+        return {"skipped": "recent"}
+    with _SYNC_LOCK:
+        now = time.time()
+        if not force and _LAST_CHECK and now - _LAST_CHECK < interval:
+            return {"skipped": "recent"}
+        _LAST_CHECK = now
+        worker = _WORKER
+        if worker is not None and getattr(worker, "dirty", False):
+            # Never roll back local edits that have not reached the dataset yet.
+            if worker.flush():
+                return {"uploaded": True, "revision": _LAST_REMOTE_SHA}
+            if getattr(worker, "dirty", False):
+                return {"deferred": "local changes not uploaded"}
+        try:
+            revision = _remote_revision()
+        except Exception as ex:  # noqa: BLE001 - a sync hiccup must not break requests
+            print(f"[hf_data] sync check failed: {_safe_error(ex)[:200]}", flush=True)
+            return {"error": _safe_error(ex)}
+        if not revision:
+            return {"unchanged": True}
+        if revision == _LAST_REMOTE_SHA:
+            return {"unchanged": True}
+        from huggingface_hub import hf_hub_download
+        from huggingface_hub.errors import EntryNotFoundError
+
+        try:
+            path = hf_hub_download(repo_id=_repo(), filename=ZIP_NAME,
+                                   repo_type="dataset", token=_token(), force_download=True)
+        except EntryNotFoundError:
+            return {"empty": True}
+        except Exception as ex:  # noqa: BLE001
+            print(f"[hf_data] sync download failed: {_safe_error(ex)[:200]}", flush=True)
+            return {"error": _safe_error(ex)}
+        data = Path(path).read_bytes()
+        targets = []
+        if store is not None:
+            targets.append((STORE_ARC, store.db, store.lock))
+        if ledger is not None:
+            targets.append((LEDGER_ARC, ledger.db, ledger.lock))
+        try:
+            manifest, applied = _apply_snapshot_to_connections(
+                data, targets, _LAST_REMOTE_MANIFEST)
+        except Exception as ex:  # noqa: BLE001 - keep local data on a failed apply
+            print(f"[hf_data] sync apply failed: {_safe_error(ex)[:200]}", flush=True)
+            return {"error": _safe_error(ex)}
+        _LAST_REMOTE_SHA = revision
+        _LAST_REMOTE_MANIFEST = manifest
+        if worker is not None:
+            worker.adopt(manifest)
+        print(f"[hf_data] synced remote snapshot {revision[:12]}: {applied}", flush=True)
+        return {"revision": revision, "manifest": manifest, "applied": applied}
+
+
 def restore_if_configured(store_path: str, db_path: str) -> dict:
     """Download and apply the latest dataset snapshot when configured."""
+    global _LAST_REMOTE_SHA, _LAST_REMOTE_MANIFEST, _LAST_CHECK
     if not _enabled() or not _bool_env("HF_RESTORE", True):
         return {"skipped": "disabled"}
     try:
@@ -217,6 +358,11 @@ def restore_if_configured(store_path: str, db_path: str) -> dict:
         result = restore_from_zip_bytes(data, store_path, db_path)
         restored = result.get("restored", {})
         manifest = result.get("manifest") or {}
+        with _SYNC_LOCK:
+            match = _SNAPSHOT_COMMIT_RE.search(str(path))
+            _LAST_REMOTE_SHA = match.group(1) if match else None
+            _LAST_REMOTE_MANIFEST = manifest
+            _LAST_CHECK = time.time()
         print(f"[hf_data] restore from {_repo()}: {restored} "
               f"(snapshot created_at={manifest.get('created_at')})", flush=True)
         return result
@@ -246,6 +392,14 @@ class BackupWorker:
         self._uploads_since_squash = 0
         self._last_squash = time.time()
         self._thread: threading.Thread | None = None
+        # True between a local mutation and its successful upload, so a
+        # request-level sync never overwrites un-uploaded local edits.
+        self.dirty = False
+
+    def adopt(self, manifest: dict | None) -> None:
+        """Use a remote snapshot manifest as the dedupe baseline after a sync."""
+        with self._lock:
+            self._last_hash = _manifest_signature(manifest)
 
     def start(self) -> "BackupWorker":
         self._thread = threading.Thread(target=self._run, name="hf-data-backup", daemon=True)
@@ -267,6 +421,7 @@ class BackupWorker:
         try:
             return self._upload(ignore_min_interval=True)
         except Exception as ex:  # noqa: BLE001 - a backup failure must not break the request
+            self.dirty = True
             print(f"[hf_data] sync backup failed: {_safe_error(ex)[:250]}", flush=True)
             return False
 
@@ -291,6 +446,7 @@ class BackupWorker:
             self._wake.clear()
 
     def _upload(self, ignore_min_interval: bool = False) -> bool:
+        global _LAST_REMOTE_SHA, _LAST_REMOTE_MANIFEST, _LAST_CHECK
         if not _enabled():
             return False
         with self._lock:
@@ -303,11 +459,12 @@ class BackupWorker:
             # each snapshot has a fresh created_at/zlib timestamp.
             signature = _manifest_signature(manifest)
             if signature == self._last_hash:
+                self.dirty = False
                 return False
             from huggingface_hub import HfApi
 
             api = HfApi(token=_token())
-            api.upload_file(
+            result = api.upload_file(
                 path_or_fileobj=data,
                 path_in_repo=ZIP_NAME,
                 repo_id=_repo(),
@@ -317,6 +474,14 @@ class BackupWorker:
             self._last_hash = signature
             self._last_upload = time.time()
             self._uploads_since_squash += 1
+            self.dirty = False
+            # Remember which remote commit now holds our data, so the request
+            # that follows does not pull our own upload back down.
+            commit = str(getattr(result, "oid", "") or "")
+            if _COMMIT_RE.match(commit):
+                _LAST_REMOTE_SHA = commit
+                _LAST_REMOTE_MANIFEST = manifest
+                _LAST_CHECK = time.time()
             digest = hashlib.sha256(data).hexdigest()
             print(f"[hf_data] backup uploaded ({len(data)} bytes, sha256={digest[:12]})", flush=True)
             now = time.time()
@@ -366,6 +531,7 @@ def request_backup() -> None:
     if worker is None:
         return
     if _sync_enabled():
+        worker.dirty = True
         worker.flush()
     else:
         worker.trigger()
