@@ -26,6 +26,44 @@ from .odds import Event
 ORDER = ("home", "draw", "away")
 HOME_ADV = 60.0
 MIN_TRAIN = 80
+W_DC = 0.65  # weight of Dixon-Coles inside the pure model; the rest is the Elo/form Poisson GLM
+
+
+# ------------------------------------------------------------- ensembles ---
+
+def _dc_for(prepared: dict, league: str | None):
+    """Cached Dixon-Coles fit for a league (falls back to all stored matches)."""
+    rows = prepared.get("rows") or []
+    cache = prepared.setdefault("_dc_cache", {})
+    key = (league or "", len(rows), rows[-1].get("id") if rows else 0)
+    if key in cache:
+        return cache[key]
+    subset = [r for r in rows if league and r.get("league") == league]
+    if len(subset) < 100:
+        subset = rows
+    try:
+        model = models.fit_dixon_coles(subset)
+    except (ValueError, OverflowError):
+        model = None
+    cache[key] = model
+    return model
+
+
+def _ensemble3(dc3, glm3, w_dc: float = W_DC):
+    """Log-pool the Dixon-Coles and Elo/form GLM 1X2 probabilities.
+
+    Log-pooling (weighted geometric mean of odds) is the standard way to combine
+    probability forecasts without letting either model dominate the tails.
+    """
+    if dc3 and glm3:
+        out = [_blend(dc3[j], glm3[j], w_dc) for j in range(3)]
+        total = sum(out) or 1.0
+        return [x / total for x in out]
+    if dc3:
+        return list(dc3)
+    if glm3:
+        return list(glm3)
+    return None
 
 
 # ------------------------------------------------------------------ helpers ---
@@ -370,6 +408,12 @@ def find_patterns(prepared, home: str, away: str, before: str, league: dict) -> 
             item["team"] = f"{home} v {away}"
             out.append(item)
     out.sort(key=lambda x: abs(x["z"]), reverse=True)
+    # Multiple-testing control: with ~11 tests per fixture, the largest |z| is often luck.
+    # Benjamini-Hochberg q-values keep the false discovery rate bounded.
+    for item, q in zip(out, stats.bh_adjust([p["p"] for p in out])):
+        item["q"] = q
+        item["verdict"] = ("signal" if q <= 0.10 and item["n"] >= 8 else
+                           "lean" if q <= 0.25 and item["n"] >= 8 else "noise")
     return out
 
 
@@ -398,14 +442,26 @@ def technical(store, event: Event) -> dict:
         prices = [v for _, v in series]
         first, last = prices[0], prices[-1]
         e5, e20 = stats.ema(prices, 5), stats.ema(prices, 20)
+        drift = (last / first - 1) * 100 if first else 0.0
+        rsi = stats.rsi(prices[-30:])
+        trend = ("shortening" if e5[-1] < e20[-1] * 0.998 else
+                 "drifting" if e5[-1] > e20[-1] * 1.002 else "flat")
+        # Composite "money flow" in [-1, 1] by analogy with trading indicators: price
+        # momentum (drift), RSI mean-reversion and EMA crossover, each bounded so one
+        # outlier snapshot cannot dominate. Positive = money arriving on this outcome.
+        flow = stats.clamp(0.5 * (-drift / 5.0) + 0.3 * ((50.0 - rsi) / 50.0) +
+                           0.2 * (1.0 if trend == "shortening" else -1.0 if trend == "drifting" else 0.0),
+                           -1.0, 1.0)
+        signal = ("steam" if flow >= 0.5 and drift <= -2.0 else
+                  "inflow" if flow >= 0.2 else "outflow" if flow <= -0.2 else "neutral")
         outcomes[k] = {
             "open": first, "current": last, "min": min(prices), "max": max(prices),
-            "drift_pct": (last / first - 1) * 100 if first else 0.0,
+            "drift_pct": drift,
             "volatility": stats.stdev_returns(prices) * 100,
-            "rsi": stats.rsi(prices[-30:]),
+            "rsi": rsi,
             "ema5": e5[-1], "ema20": e20[-1],
-            "trend": "shortening" if e5[-1] < e20[-1] * 0.998 else
-                     "drifting" if e5[-1] > e20[-1] * 1.002 else "flat",
+            "trend": trend,
+            "flow": round(flow, 3), "signal": signal,
             "trend_stats": stats.series_trend(prices),
             "points": [round(p, 3) for p in prices[-60:]],
             "n": len(prices),
@@ -435,64 +491,127 @@ def _market3(r):
     return r.get("market_p")
 
 
+STRATEGIES = (
+    {"min_edge": 0.03, "max_odds": 8.0, "skip_draw": False},
+    {"min_edge": 0.05, "max_odds": 8.0, "skip_draw": False},
+    {"min_edge": 0.08, "max_odds": 8.0, "skip_draw": False},
+    {"min_edge": 0.03, "max_odds": 5.0, "skip_draw": False},
+    {"min_edge": 0.03, "max_odds": 3.0, "skip_draw": False},
+    {"min_edge": 0.05, "max_odds": 5.0, "skip_draw": False},
+    {"min_edge": 0.03, "max_odds": 8.0, "skip_draw": True},
+)
+
+
+def _strategy_eval(scored, min_edge: float, max_odds: float, skip_draw: bool = False) -> dict:
+    """Flat-stake result of a filter rule on walk-forward predictions (bet at closing odds)."""
+    pnls, edges, wins = [], [], 0
+    for s in scored:
+        for j, k in enumerate(ORDER):
+            if skip_draw and k == "draw":
+                continue
+            o = s["odds"][j]
+            if not o or o > max_odds:
+                continue
+            ev = s["blend"][j] * o - 1
+            if ev < min_edge:
+                continue
+            won = s["actual"] == j
+            pnls.append((o - 1.0) if won else -1.0)
+            edges.append(ev)
+            wins += 1 if won else 0
+    if not pnls:
+        return {"bets": 0, "pnl": 0.0, "roi": 0.0, "roi_ci": [0.0, 0.0],
+                "hit_rate": 0.0, "avg_edge": 0.0}
+    ci = stats.bootstrap_mean(pnls)
+    return {"bets": len(pnls), "pnl": round(sum(pnls), 2),
+            "roi": sum(pnls) / len(pnls), "roi_ci": [ci["lo"], ci["hi"]],
+            "hit_rate": wins / len(pnls), "avg_edge": stats.mean(edges)}
+
+
 def backtest(rows, min_edge: float = 0.03, max_odds: float = 8.0,
              refit_every: int = 200, window: int = 2500, start: int = 120,
              prepared_rows=None, w_market: float = 0.7) -> dict:
-    """Walk-forward: only past matches fit the model, closing odds price the bet.
+    """Walk-forward test: only past matches fit the models; closing odds price the bet.
 
-    The bet probability is the same market/model log-pool the app uses, so this tests the
-    actual strategy rather than a strawman. Pure-model skill is reported separately: it is
-    the honest measure of whether the regression adds information to the closing line.
+    Two pure models run in parallel on past data only:
+      * time-weighted Dixon-Coles attack/defence per league (refit every 30 matches),
+      * the Elo/form Poisson GLM (refit every 200 matches, 2500-match window).
+    Their 1X2 probabilities are log-pooled (W_DC vs 1-W_DC), then log-pooled with the
+    devigged closing market with weight w_market - exactly the blend the app uses.
+    Closing odds are the hardest honest benchmark: if the blend cannot beat them, it cannot
+    be expected to beat them in live betting either. Pure-model skill is reported separately.
     """
     prepared = prepared_rows if prepared_rows is not None else prepare(rows)["rows"]
     usable = [r for r in prepared if r.get("market_p")]
     if len(usable) < 150:
         return {"available": False, "n": len(usable),
                 "reason": "need 150+ matches with closing odds (collect football-data first)"}
-    model, train = None, []
+    glm, train = None, []
+    dc_hist, dc_models = defaultdict(list), {}
+    dc_warm, dc_refit, dc_window = 100, 30, 1500
     bets, scored, curve = [], [], [0.0]
     skipped = 0
     for r in prepared:
-        if model and r.get("market_p"):
-            pred = _poisson_probs(model["beta"], r["f"], max_goals=8)[3]
-            actual = 0 if r["hg"] > r["ag"] else 1 if r["hg"] == r["ag"] else 2
-            model3 = [pred["home"], pred["draw"], pred["away"]]
-            mp = r["market_p"]
-            blend3 = [_blend(mp[j], model3[j], w_market) for j in range(3)]
-            hit = [1.0 if j == actual else 0.0 for j in range(3)]
-            scored.append({
-                "blend": blend3, "market": mp, "model": model3, "actual": actual,
-                "brier": sum((blend3[j] - hit[j]) ** 2 for j in range(3)),
-                "brier_model": sum((model3[j] - hit[j]) ** 2 for j in range(3)),
-                "market_brier": sum((mp[j] - hit[j]) ** 2 for j in range(3)),
-                "ll": -math.log(max(blend3[actual], 1e-9)),
-                "ll_model": -math.log(max(model3[actual], 1e-9)),
-                "market_ll": -math.log(max(mp[actual], 1e-9)),
-                "p_home": blend3[0], "model_p_home": model3[0],
-                "home_win": 1 if actual == 0 else 0})
-            odds = [r.get("oh"), r.get("od"), r.get("oa")]
-            for j, k in enumerate(ORDER):
-                o = odds[j]
-                if not o or o > max_odds:
-                    continue
-                ev = blend3[j] * o - 1
-                if ev < min_edge:
-                    continue
-                won = actual == j
-                pnl = (o - 1) if won else -1.0
-                bets.append({"date": r["date"], "event": f"{r['home']} - {r['away']}",
-                             "outcome": k, "odds": o, "p": blend3[j], "model_p": model3[j],
-                             "market_p": mp[j], "ev": ev, "won": won, "pnl": pnl})
-                curve.append(curve[-1] + pnl)
+        mp = r.get("market_p")
+        lg = r.get("league") or ""
+        if mp:
+            glm3 = None
+            if glm is not None:
+                g = _poisson_probs(glm["beta"], r["f"], max_goals=8)[3]
+                glm3 = [g["home"], g["draw"], g["away"]]
+            dc3 = None
+            if lg in dc_models:
+                dcp = models.dixon_coles_probs(dc_models[lg], r["home"], r["away"])
+                if dcp and dcp["known"]["home"] and dcp["known"]["away"]:
+                    dc3 = [dcp["probs"][k] for k in ORDER]
+            model3 = _ensemble3(dc3, glm3)
+            if model3 is None:
+                skipped += 1
+            else:
+                actual = 0 if r["hg"] > r["ag"] else 1 if r["hg"] == r["ag"] else 2
+                blend3 = [_blend(mp[j], model3[j], w_market) for j in range(3)]
+                hit = [1.0 if j == actual else 0.0 for j in range(3)]
+                odds3 = [r.get("oh"), r.get("od"), r.get("oa")]
+                scored.append({
+                    "blend": blend3, "market": mp, "model": model3, "actual": actual,
+                    "odds": odds3,
+                    "brier": sum((blend3[j] - hit[j]) ** 2 for j in range(3)),
+                    "brier_model": sum((model3[j] - hit[j]) ** 2 for j in range(3)),
+                    "market_brier": sum((mp[j] - hit[j]) ** 2 for j in range(3)),
+                    "ll": -math.log(max(blend3[actual], 1e-9)),
+                    "ll_model": -math.log(max(model3[actual], 1e-9)),
+                    "market_ll": -math.log(max(mp[actual], 1e-9)),
+                    "p_home": blend3[0], "model_p_home": model3[0],
+                    "home_win": 1 if actual == 0 else 0})
+                for j, k in enumerate(ORDER):
+                    o = odds3[j]
+                    if not o or o > max_odds:
+                        continue
+                    ev = blend3[j] * o - 1
+                    if ev < min_edge:
+                        continue
+                    won = actual == j
+                    pnl = (o - 1) if won else -1.0
+                    bets.append({"date": r["date"], "event": f"{r['home']} - {r['away']}",
+                                 "outcome": k, "odds": o, "p": blend3[j], "model_p": model3[j],
+                                 "market_p": mp[j], "ev": ev, "won": won, "pnl": pnl})
+                    curve.append(curve[-1] + pnl)
         elif r.get("market_p"):
             skipped += 1
+        # advance the training state strictly after prediction
+        hist = dc_hist[lg]
+        hist.append(r)
+        if len(hist) >= dc_warm and (len(hist) - dc_warm) % dc_refit == 0:
+            fitted = models.fit_dixon_coles(hist[-dc_window:])
+            if fitted:
+                dc_models[lg] = fitted
         train.append(r)
-        if len(train) >= start and (model is None or len(train) % refit_every == 0):
+        if len(train) >= start and (glm is None or len(train) % refit_every == 0):
             try:
                 x, y = _poisson_xy(train[-window:])
-                model = stats.poisson(x, y, names=PNAMES)
+                glm = stats.poisson(x, y, names=PNAMES)
             except ValueError:
-                model = None
+                glm = None
     if not scored:
         return {"available": False, "n": 0, "reason": "not enough data to fit the walk-forward model"}
     pnls = [b["pnl"] for b in bets]
@@ -507,6 +626,19 @@ def backtest(rows, min_edge: float = 0.03, max_odds: float = 8.0,
             by_outcome[k] = {"n": len(sub), "pnl": sum(b["pnl"] for b in sub),
                              "roi": sum(b["pnl"] for b in sub) / len(sub),
                              "hit": sum(1 for b in sub if b["won"]) / len(sub)}
+    ps_blend = [p for s in scored for p in s["blend"]]
+    ps_model = [p for s in scored for p in s["model"]]
+    ps_market = [p for s in scored for p in s["market"]]
+    ys_all = [1.0 if s["actual"] == j else 0.0 for s in scored for j in range(3)]
+    strategies = []
+    for spec in STRATEGIES:
+        item = dict(spec, **_strategy_eval(scored, spec["min_edge"], spec["max_odds"],
+                                           spec["skip_draw"]))
+        item["label"] = (f"edge>={spec['min_edge']:.0%} · odds<={spec['max_odds']:g}" +
+                         (" · no draws" if spec["skip_draw"] else ""))
+        item["default"] = (abs(spec["min_edge"] - min_edge) < 1e-9
+                           and abs(spec["max_odds"] - max_odds) < 1e-9 and not spec["skip_draw"])
+        strategies.append(item)
     return {"available": True, "matches": len(scored), "skipped": skipped,
             "bets": len(bets), "staked": float(len(bets)), "pnl": sum(pnls),
             "roi": sum(pnls) / len(pnls) if pnls else 0.0,
@@ -521,18 +653,25 @@ def backtest(rows, min_edge: float = 0.03, max_odds: float = 8.0,
             "skill_model": 1 - brier_model / market_brier if market_brier else 0.0,
             "skill_logloss": 1 - stats.mean(s["ll"] for s in scored) /
                             max(stats.mean(s["market_ll"] for s in scored), 1e-9),
+            "ece": stats.ece(ps_blend, ys_all, bins=10),
+            "ece_model": stats.ece(ps_model, ys_all, bins=10),
+            "ece_market": stats.ece(ps_market, ys_all, bins=10),
             "calibration": stats.calibration([s["p_home"] for s in scored],
                                              [s["home_win"] for s in scored], bins=8),
             "calibration_model": stats.calibration([s["model_p_home"] for s in scored],
                                                    [s["home_win"] for s in scored], bins=8),
             "by_outcome": by_outcome,
+            "strategies": strategies,
+            "model_components": {"dixon_coles": W_DC, "poisson_glm": round(1 - W_DC, 2),
+                                 "dc_leagues": sorted(dc_models)},
             "curve": [round(v, 2) for v in curve],
             "bets_sample": bets[-12:],
-            "note": ("Flat 1-unit stakes at closing odds; the model is refit only on earlier "
-                     "matches and its probability is log-pooled with the market "
-                     f"(W_MARKET={w_market:.2f}) the same way the app blends model and market. "
-                     "Positive ROI here is evidence, not proof; the confidence interval matters "
-                     "more than the point estimate.")}
+            "note": ("Flat 1-unit stakes at closing odds; both models are refit only on "
+                     "earlier matches. Pure model = log-pool of time-weighted Dixon-Coles "
+                     f"({W_DC:.0%}) and Elo/form Poisson GLM ({1 - W_DC:.0%}), then log-pooled "
+                     f"with the devigged closing market (W_MARKET={w_market:.2f}). "
+                     "Positive ROI here is evidence, not proof; the confidence interval and "
+                     "calibration matter more than the point estimate.")}
 
 
 # ------------------------------------------------------------ event analysis ---
@@ -666,11 +805,47 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
              "gd_diff": (hf["gd"] - af["gd"]) / 3.0,
              "rest_diff": stats.clamp((hf["rest"] - af["rest"]) / 7.0, -2, 2)}
         pred = predict(modelset, f)
+        glm_probs = dict(pred["probs"])
+        glm_eg = dict(pred["expected_goals"])
+        dc_model = _dc_for(prepared, event.league or "")
+        dc_pred = models.dixon_coles_probs(dc_model, name_h or event.home, name_a or event.away)
+        if dc_pred and not (dc_pred["known"]["home"] and dc_pred["known"]["away"]):
+            dc_pred = None
+        dc3 = [dc_pred["probs"][k] for k in ORDER] if dc_pred else None
+        ens3 = _ensemble3(dc3, [glm_probs[k] for k in ORDER])
+        probs_ens = dict(glm_probs)
+        for j, k in enumerate(ORDER):
+            probs_ens[k] = ens3[j]
+        if dc_pred:
+            for key in ("over2.5", "btts"):
+                probs_ens[key] = _blend(dc_pred["probs"][key], glm_probs[key], W_DC)
+            eg = {"home": W_DC * dc_pred["expected_goals"]["home"] + (1 - W_DC) * glm_eg["home"],
+                  "away": W_DC * dc_pred["expected_goals"]["away"] + (1 - W_DC) * glm_eg["away"]}
+        else:
+            eg = glm_eg
+        pred = dict(pred, probs=probs_ens, expected_goals=eg)
+        dc_block = None
+        if dc_pred:
+            dc_block = {
+                "probs": {k: round(v, 5) for k, v in dc_pred["probs"].items()},
+                "expected_goals": {k: round(v, 3) for k, v in dc_pred["expected_goals"].items()},
+                "att": {k: round(v, 4) for k, v in dc_pred["att"].items()},
+                "def": {k: round(v, 4) for k, v in dc_pred["def"].items()},
+                "rho": dc_pred["rho"], "n": dc_pred["n"], "from": dc_pred["from"],
+                "to": dc_pred["to"], "xi": dc_pred["xi"], "reg": dc_pred["reg"],
+                "home_adv": round(dc_pred["home_adv"] or 0.0, 4),
+                "known": dc_pred["known"]}
         model_block = dict(pred, features=f, elo={"home": eh, "away": ea},
                            team_sample={"home": len(hist_h), "away": len(hist_a)},
                            league_sample=league.get("n", 0),
                            train=modelset["n"], train_from=modelset.get("train_from"),
-                           train_to=modelset.get("train_to"))
+                           train_to=modelset.get("train_to"),
+                           glm_probs=glm_probs, glm_expected_goals=glm_eg,
+                           dc=dc_block,
+                           ensemble={"method": "log-pool",
+                                     "w_dc": W_DC if dc_pred else 0.0,
+                                     "components": (["dixon-coles", "poisson-glm"] if dc_pred
+                                                    else ["poisson-glm"])})
         pf = modelset["poisson"]
         model_block["regression"] = {
             "poisson": {"names": pf["names"], "beta": pf["beta"], "se": pf["se"],
@@ -742,8 +917,15 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
         conclusions.append("This event does not have a complete 1X2 market across at least two "
                            "books, so it cannot be devigged or priced.")
     if model_block:
+        ens = model_block.get("ensemble") or {}
+        dc = model_block.get("dc")
+        if dc:
+            conclusions.append(
+                f"Time-weighted Dixon-Coles (n={dc['n']}, decay xi={dc['xi']}, rho={dc['rho']:+.2f}) "
+                f"expects {dc['expected_goals']['home']:.2f}-{dc['expected_goals']['away']:.2f} "
+                f"goals; it is log-pooled at {ens.get('w_dc', 0):.0%} with the Elo/form Poisson GLM.")
         conclusions.append(
-            f"Regression estimate {model_block['expected_goals']['home']:.2f}-"
+            f"Regression ensemble estimate {model_block['expected_goals']['home']:.2f}-"
             f"{model_block['expected_goals']['away']:.2f} goals, fitted on "
             f"{model_block['train']} matches. Its 1X2 Brier/log-loss skill against the market is "
             "reported in Backtest; the market is a strong opponent.")
@@ -766,6 +948,11 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
         moves = [f"{k} {v['drift_pct']:+.1f}%" for k, v in tech["outcomes"].items()]
         conclusions.append("Odds movement since first snapshot: " + ", ".join(moves) +
                            ". Falling odds mean money is arriving on that side.")
+        steam = [k for k, v in tech["outcomes"].items() if v.get("signal") == "steam"]
+        if steam:
+            conclusions.append("Steam move (shortening price confirmed by EMA/RSI money-flow "
+                               "score): " + ", ".join(steam) + ". Technical signals are "
+                               "descriptive, not causal; verify with closing line value.")
     conclusions.append("Paper trading only. No model here can make a bet certain; the "
                        "confidence interval and the realized ROI are the honest measures.")
 
@@ -842,7 +1029,7 @@ def rank_events(store, cfg, prepared=None, limit: int = 8,
                 continue
             picks.append({"event": report["event"], "outcome": o["outcome"],
                           "odds": o["best_odds"], "book": o["book"], "p": o["p"],
-                          "market_p": o["market_p"], "ev": o["ev"], "edge": o["edge"],
+                          "market_p": o["market_p"], "model_p": o["model_p"], "ev": o["ev"], "edge": o["edge"],
                           "stake": o["stake"], "confidence": o["confidence"],
                           "confidence_label": o["confidence_label"], "score": o["score"],
                           "ci": o["ci"], "technical": o["technical"],

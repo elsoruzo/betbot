@@ -55,6 +55,32 @@ def test_stats_and_app_button(bot):
     assert bot.sent[0][1]["reply_markup"]["inline_keyboard"][0][0]["web_app"]["url"].startswith("https")
 
 
+def test_paper_settle_verify_flow(bot):
+    for book, odds in (("fonbet", "2.40 3.30 3.10"), ("winline", "2.55 3.40 3.00")):
+        bot.handle({"message": {"text": f"/add Zenit - Spartak | {book} | {odds}",
+                                "chat": {"id": 7}, "from": {"id": 1}}})
+    bot.handle({"message": {"text": "/scan", "chat": {"id": 7}, "from": {"id": 1}}})
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/paper 1", "chat": {"id": 7}, "from": {"id": 1}}})
+    assert "Paper bet #1" in text_of(bot)
+    row = bot.ledger.get(1)
+    assert row["event_id"] == "zenit-spartak" and row["home"] == "Zenit"
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/settle 1 win 2:1 1.90",
+                            "chat": {"id": 7}, "from": {"id": 1}}})
+    assert "Settled #1" in text_of(bot)
+    row = bot.ledger.get(1)
+    assert row["score"] == "2:1" and row["odds_close"] == 1.90
+    assert row["clv"] == pytest.approx(row["odds"] / 1.90 - 1)
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/verify", "chat": {"id": 7}, "from": {"id": 1}}})
+    out = text_of(bot)
+    assert "Model verification: 1 resolved" in out and "CLV" in out
+    bot.sent.clear()
+    bot.handle({"message": {"text": "/autosettle", "chat": {"id": 7}, "from": {"id": 1}}})
+    assert "No open paper bets" in text_of(bot)
+
+
 def test_unauthorised_user_is_ignored(bot):
     bot.cfg.tg_allowed = [42]
     bot.handle({"message": {"text": "/scan", "chat": {"id": 7}, "from": {"id": 1}}})

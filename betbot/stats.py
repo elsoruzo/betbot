@@ -432,6 +432,39 @@ def calibration(ps, ys, bins: int = 10) -> list:
     return out
 
 
+def ece(ps, ys, bins: int = 10) -> float:
+    """Expected calibration error: sample-weighted mean |predicted - observed| over bins."""
+    ps, ys = list(ps), list(ys)
+    n = len(ps)
+    if not n:
+        return 0.0
+    total = 0.0
+    for c in calibration(ps, ys, bins=bins):
+        total += (c["n"] / n) * abs(c["predicted"] - c["observed"])
+    return total
+
+
+def bh_adjust(pvals) -> list:
+    """Benjamini-Hochberg false-discovery-rate adjusted p-values (q-values).
+
+    With many pattern tests, the smallest p-value is expected to look impressive by chance.
+    Controlling the false discovery rate keeps "signal" verdicts from being pure multiple-testing
+    artefacts.
+    """
+    pvals = [clamp(float(p), 0.0, 1.0) for p in pvals]
+    n = len(pvals)
+    if not n:
+        return []
+    order = sorted(range(n), key=lambda i: pvals[i])
+    q = [0.0] * n
+    running = 1.0
+    for rank in range(n, 0, -1):
+        i = order[rank - 1]
+        running = min(running, pvals[i] * n / rank)
+        q[i] = clamp(running, 0.0, 1.0)
+    return q
+
+
 def skill(model_score: float, reference_score: float, higher_is_better: bool = False) -> float:
     """Brier skill score. Positive means the model beats the reference."""
     if reference_score == 0:

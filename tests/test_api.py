@@ -4,6 +4,7 @@ import json
 import time
 from urllib.parse import urlencode
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -90,6 +91,38 @@ def test_paper_bet_and_settle(tmp_path):
         assert settled.json()["pnl"] > 0
         stats = client.get("/api/stats").json()
         assert stats["settled"] == 1 and stats["wins"] == 1
+
+
+def test_paper_bet_auto_settles_from_imported_results(tmp_path):
+    client, _, _ = build(tmp_path)
+    with client:
+        added = client.post("/api/events", json={
+            "id": "ars-che", "sport": "football", "league": "E0",
+            "home": "Arsenal", "away": "Chelsea", "start": "2026-12-20T15:00:00+00:00",
+            "odds": [{"book": "winline", "home": 2.1, "draw": 3.4, "away": 3.6},
+                     {"book": "pinnacle", "home": 2.0, "draw": 3.5, "away": 3.8}]})
+        assert added.status_code == 200, added.text
+        placed = client.post("/api/bets", json={
+            "event_id": "ars-che", "outcome": "home", "odds": 2.1, "stake": 10,
+            "book": "winline"})
+        assert placed.status_code == 200, placed.text
+        bet = placed.json()["bet"]
+        assert bet["event_id"] == "ars-che" and bet["home"] == "Arsenal"
+        assert bet["p"] is not None and bet["market_p"] is not None
+        assert bet["expected_pnl"] is not None
+        csv = ("date,league,home,away,hg,ag,oh,od,oa,book\n"
+               "2026-12-20,E0,Arsenal,Chelsea,2,1,1.90,3.60,4.20,bet365\n")
+        imported = client.post("/api/data/import", json={"csv": csv})
+        assert imported.status_code == 200, imported.text
+        settled = imported.json()["auto_settled"]
+        assert len(settled) == 1 and settled[0]["result"] == "win"
+        assert settled[0]["clv"] == pytest.approx(2.1 / 1.90 - 1, abs=1e-4)
+        stats = client.get("/api/stats").json()
+        assert stats["settled"] == 1 and stats["wins"] == 1
+        v = stats["verification"]
+        assert v["n"] == 1 and v["clv"]["n"] == 1
+        assert v["brier"] is not None and v["ece"] is not None
+        assert client.post("/api/bets/auto-settle").json()["settled"] == 0
 
 
 def test_auth(tmp_path):

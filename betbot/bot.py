@@ -330,9 +330,17 @@ class Bot:
             r = self.last["bets"][int(arg) - 1]
         except (ValueError, IndexError):
             return self.say(chat, t(self._last_lang, "scan_first_paper"))
-        bid = self.ledger.place(r["event"].label, r["outcome"], r["book"], r["odds"], r["stake"], r["p"])
-        self.say(chat, f"Paper bet #{bid}: {r['event'].label} {r['outcome']} @ {r['odds']} "
-                       f"stake {r['stake']}")
+        ev = r["event"]
+        bid = self.ledger.place(
+            ev.label, r["outcome"], r["book"], r["odds"], r["stake"], r["p"],
+            event_id=ev.id, league=ev.league, sport=ev.sport, home=ev.home, away=ev.away,
+            event_start=ev.start, market_p=r.get("market_p"), model_p=r.get("model_p"))
+        mp = r.get("market_p")
+        mp_txt = f" (market {mp:.1%})" if mp is not None else ""
+        self.say(chat, f"Paper bet #{bid}: {ev.label} {r['outcome']} @ {r['odds']} "
+                       f"stake {r['stake']}\n"
+                       f"p={r['p']:.1%}{mp_txt}; "
+                       f"settle with /settle {bid} win|lose|void, or /autosettle after /collect.")
 
     def c_bank(self, chat, arg):
         b = self.ledger.bankroll()
@@ -340,20 +348,95 @@ class Bot:
 
     def c_stats(self, chat, arg):
         s = self.ledger.stats()
-        self.say(chat, f"Settled {s['settled']} (open {s['open']}) | win rate {s['win_rate']:.0%} | "
-                       f"staked {s['staked']:.2f} | PnL {s['pnl']:+.2f} | ROI {s['roi']:+.1%} | "
-                       f"max drawdown {s['max_drawdown']:.2f}")
+        v = s.get("verification") or {}
+        lines = [f"Settled {s['settled']} (open {s['open']}) | win rate {s['win_rate']:.0%} | "
+                 f"staked {s['staked']:.2f} | PnL {s['pnl']:+.2f} | ROI {s['roi']:+.1%} | "
+                 f"max drawdown {s['max_drawdown']:.2f}"]
+        if v.get("mean_p") is not None and v.get("n"):
+            lines.append(f"Model expected {v['mean_p']:.1%} win rate vs actual {v['hit_rate']:.1%} "
+                         f"(expected wins {v['expected_wins']:.1f} of {v['n']})")
+        if v.get("roi_ci") and v.get("n"):
+            lines.append(f"ROI 95% CI {v['roi_ci'][0]:+.1%}..{v['roi_ci'][1]:+.1%}")
+        if v.get("brier") is not None:
+            mk = v.get("market") or {}
+            lines.append(f"Brier {v['brier']:.4f}" +
+                         (f" vs market {mk['brier']:.4f}" if mk.get("brier") is not None else "") +
+                         f" | log-loss {v['logloss']:.4f} | ECE {v['ece']:.3f}")
+        if v.get("clv"):
+            c = v["clv"]
+            lines.append(f"CLV {c['mean_clv']:+.2%} over {c['n']} bets, "
+                         f"beat close {c['beat_close_rate']:.0%}")
+        for note in (v.get("assessment") or {}).get("notes", [])[:4]:
+            lines.append("• " + note)
+        self.say(chat, "\n".join(lines))
+
+    def c_verify(self, chat, arg):
+        v = self.ledger.verification()
+        a = v.get("assessment") or {}
+        lines = [f"Model verification: {v['n']} resolved bets"
+                 + (f" (+{v['voids']} void)" if v.get("voids") else ""),
+                 f"Level: {a.get('level', 'unknown')} | calibration: {a.get('calibration', 'unknown')}"
+                 f" | ROI: {a.get('roi', 'unknown')}"]
+        if v.get("mean_p") is not None and v.get("n"):
+            lines.append(f"Predicted win rate {v['mean_p']:.1%} vs actual {v['hit_rate']:.1%}; "
+                         f"expected wins {v['expected_wins']:.1f} of {v['n']}")
+        lines.append(f"PnL {v['pnl']:+.2f} on {v['staked']:.2f} staked | ROI {v['roi']:+.1%} "
+                     f"(95% CI {v['roi_ci'][0]:+.1%}..{v['roi_ci'][1]:+.1%})")
+        if v.get("expected_pnl") is not None:
+            lines.append(f"Expected PnL {v['expected_pnl']:+.2f} vs actual {v['pnl']:+.2f}")
+        if v.get("brier") is not None:
+            lines.append(f"Brier {v['brier']:.4f} (skill vs base {v['brier_skill']:+.3f}), "
+                         f"log-loss {v['logloss']:.4f}, ECE {v['ece']:.3f}")
+        if v.get("market"):
+            lines.append(f"Market: Brier {v['market']['brier']:.4f}, "
+                         f"log-loss {v['market']['logloss']:.4f}, ECE {v['market']['ece']:.3f}")
+        if v.get("clv"):
+            c = v["clv"]
+            lines.append(f"CLV {c['mean_clv']:+.2%} avg, median {c['median_clv']:+.2%}, "
+                         f"beat close {c['beat_close_rate']:.0%} ({c['n']} bets)")
+        for k, item in (v.get("by_outcome") or {}).items():
+            lines.append(f"  {k}: {item['n']} bets, hit {item['hit_rate']:.0%} "
+                         f"vs p {item.get('mean_p', 0):.0%}, ROI {item['roi']:+.1%}")
+        for note in a.get("notes", []):
+            lines.append("• " + note)
+        self.say(chat, "\n".join(lines))
+
+    def c_autosettle(self, chat, arg):
+        settled = self.ledger.auto_settle(self.store)
+        if not settled:
+            return self.say(chat, "No open paper bets matched stored results.")
+        lines = [f"Settled {len(settled)} paper bet(s):"]
+        for s in settled[:12]:
+            clv = f", CLV {s['clv']:+.2%}" if s.get("clv") is not None else ""
+            lines.append(f"#{s['id']} {s['event']} {s['outcome']} {s['result']} "
+                         f"{s.get('score') or ''} PnL {s['pnl']:+.2f}{clv}")
+        if len(settled) > 12:
+            lines.append(f"... and {len(settled) - 12} more")
+        lines.append("Run /verify for calibration and closing-line value.")
+        self.say(chat, "\n".join(lines))
 
     def c_settle(self, chat, arg):
         try:
-            i, result = arg.split()
-            pnl = self.ledger.settle(int(i), result.lower())
+            parts = arg.split()
+            if len(parts) < 2:
+                raise ValueError
+            i, result = int(parts[0]), parts[1].lower()
+            score = None
+            odds_close = None
+            for token in parts[2:]:
+                if score is None and (":" in token or "-" in token) and any(ch.isdigit() for ch in token):
+                    score = token
+                else:
+                    val = float(token.replace(",", "."))
+                    if val > 1:
+                        odds_close = val
+            pnl = self.ledger.settle(i, result, score=score, odds_close=odds_close, source="manual")
             self.say(chat, f"Settled #{i}: {pnl:+.2f}" if pnl is not None
                      else "Unknown or already settled bet.")
         except Exception:  # noqa: BLE001
             self.say(chat,
-                      ("Usage: /settle ID win|lose|void" if self._last_lang != "ru"
-                       else "Использование: /settle ID win|lose|void"))
+                      ("Usage: /settle ID win|lose|void [score] [closing odds]" if self._last_lang != "ru"
+                       else "Использование: /settle ID win|lose|void [счёт] [закрывающий кэф]"))
 
     def c_llm(self, chat, arg):
         if arg in self.profiles:
@@ -441,6 +524,8 @@ class Bot:
             {"command": "deep", "description": "deep (RU/EN)"},
             {"command": "backtest", "description": "backtest (RU/EN)"},
             {"command": "stats", "description": "stats (RU/EN)"},
+            {"command": "verify", "description": "model verification (RU/EN)"},
+            {"command": "autosettle", "description": "auto-settle open bets (RU/EN)"},
             {"command": "llm", "description": "llm (RU/EN)"},
             {"command": "app", "description": "open app (RU/EN)"},
             {"command": "lang", "description": "language / язык"},

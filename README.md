@@ -45,7 +45,8 @@ A one-shot CLI scan also works: `python main.py scan`.
 
 Commands: `/scan`, `/events`, `/add Home - Away | fonbet | 2.40 3.30 3.10`, `/top`,
 `/deep N`, `/backtest`, `/collect E0`, `/analyze N`, `/paper N`, `/bank`, `/stats`,
-`/settle ID win|lose|void`, `/llm`, `/predict`, `/app`.
+`/verify`, `/autosettle`, `/settle ID win|lose|void [score] [closing odds]`, `/llm`,
+`/predict`, `/app`.
 
 The Mini App and webhook mode need **https**. Long polling does not, which is why it is
 the default: a home PC behind NAT works fine.
@@ -243,16 +244,28 @@ The Analysis tab and `/api/analysis/{event_id}` return one report per stored eve
 - **Regression**: Poisson GLM for goals (Elo, form, goal difference, rest, home),
   logistic models for home win / over 2.5 / BTTS, OLS for total goals. Coefficients,
   standard errors, z/t, p-values, pseudo-R², AUC and AIC are included.
+- **Time-weighted Dixon-Coles**: per-league attack/defence with exponential time decay
+  (`xi=0.0025`, so recent matches weigh more), L2 shrinkage toward the league mean and a
+  low-score correlation `rho` chosen by weighted profile likelihood. It is log-pooled at
+  65% with the Elo/form Poisson GLM to form the pure model; the ensemble is then
+  log-pooled with the devigged market. The event report shows both components, expected
+  goals and each team's attack/defence strength.
 - **Prediction**: expected goals, full scoreline matrix and 90% intervals from draws of
   the coefficient distribution (multivariate normal).
 - **History**: league baselines, team form (last 10), head-to-head, rest days.
 - **Patterns**: streaks, BTTS/over/clean-sheet rates tested against the league base rate
-  with a two-proportion z-test; the sample size is always shown.
-- **Technical**: odds history per book, RSI(14), EMA(5/20), drift, volatility and
-  cross-book dispersion. One snapshot is reported as unavailable instead of inventing a
-  trend.
-- **Backtest**: walk-forward, refit only on earlier matches, flat 1-unit stakes at closing
-  odds, bootstrap 95% ROI interval, Brier/log-loss skill versus the closing line.
+  with a two-proportion z-test, with **Benjamini-Hochberg q-values** across all tests per
+  fixture so a "signal" verdict survives multiple-testing control. Sample size is shown.
+- **Technical**: odds history per book, RSI(14), EMA(5/20), drift, volatility,
+  cross-book dispersion and a bounded money-flow score (price momentum + RSI mean
+  reversion + EMA crossover) that flags `steam / inflow / outflow / neutral`. One snapshot
+  is reported as unavailable instead of inventing a trend.
+- **Backtest**: honest walk-forward — both models are refit only on earlier matches
+  (Dixon-Coles every 30 league matches, GLM every 200), flat 1-unit stakes at closing
+  odds, bootstrap 95% ROI interval, Brier / log-loss / ECE for blend, pure model and
+  market, a calibration table, by-outcome split and a table of staking filters
+  (edge threshold, max odds, no-draw) with confidence intervals. Filter results include a
+  multiple-comparison caveat: a good row in a grid of strategies is not proof by itself.
 - **Ranking**: `/api/top` scores every outcome by `EV x confidence` and returns at most
   one pick per event. "High" confidence is reserved for models that have matched the
   closing line out of sample.
@@ -260,10 +273,34 @@ The Analysis tab and `/api/analysis/{event_id}` return one report per stored eve
 Everything above is deterministic pure Python (no numpy/scipy). The LLM layer is separate
 and cannot change these numbers. Charts are inline SVG in `/api/charts/*.svg`.
 
-**Expect a negative backtest.** The closing line is a strong opponent; on the bundled
-five-league sample the blended model is roughly at market level and the pure model is
-worse. The app reports that instead of hiding it. A positive ROI with a confidence
-interval that spans zero is not proof of an edge.
+**Expect a negative backtest.** The closing line is a strong opponent; on the five-league
+sample the pure model (Dixon-Coles + GLM) improves on the earlier GLM but still has
+negative Brier/log-loss skill versus the closing line, and the market-weighted blend is
+close to the market. The app reports that instead of hiding it. A positive ROI with a
+confidence interval that spans zero is not proof of an edge.
+
+What is **not** in the model, for an honest reason: lineups, injuries and player-level
+state. There is no reliable free API for them, and scraping rumours into a probability
+would add noise, not information. With only 1X2 closing odds as the benchmark, the
+defence against overfitting is walk-forward refitting, shrinkage, log-pooling with the
+market and the verification loop below.
+
+### Paper bets and model verification
+
+Paper bets store `event_id`, teams, league, kick-off, the blended probability `p`,
+`market_p`, `model_p` and the expected PnL. Settling (manually with result + optional
+score and closing odds, or automatically against `results`) records the score, the closing
+price and **CLV = odds taken / closing odds − 1**. `/api/data/import`, `/api/data/collect`
+and `POST /api/bets/auto-settle` self-settle open bets when the match appears in history
+(conservative team-name + ±2 day matching).
+
+`GET /api/stats` (and the Ledger tab, `/stats`, `/verify`) returns a `verification` block:
+resolved count, predicted vs actual win rate, expected wins, calibration gap, expected vs
+actual PnL, ROI with bootstrap 95% CI, profit factor, drawdown, Brier/log-loss skill
+against the base rate, Brier/log-loss/ECE for blend vs model vs market, a binned
+calibration table, CLV stats (mean/median/beat-close rate), by-outcome and by-book splits,
+and a plain-language assessment (`insufficient` below 30 resolved bets). With a small
+sample the app says so instead of declaring the model "right".
 
 ## League categories, sources and default scope
 
@@ -343,9 +380,10 @@ log-odds**, so the LLM can inform the price but never set it.
 | POST | `/api/kelly` | stake sizing |
 | POST | `/api/simulate` | Monte Carlo |
 | POST | `/api/predict` | Dixon-Coles for a fixture |
-| GET/POST | `/api/ledger`, `/api/bets` | paper ledger |
-| POST | `/api/bets/{id}/settle` | win/lose/void |
-| GET | `/api/stats` | ROI + bootstrap 95% CI |
+| GET/POST | `/api/ledger`, `/api/bets` | paper ledger / place a bet (stores event, market and model probabilities, expected PnL) |
+| POST | `/api/bets/{id}/settle` | settle as win/lose/void with optional `score` and `odds_close` (CLV) |
+| POST | `/api/bets/auto-settle` | settle open bets from stored `results` (also runs after data import/collect) |
+| GET | `/api/stats` | bankroll, ROI + bootstrap 95% CI, calibration/Brier/log-loss/ECE/CLV `verification` |
 
 Auth: if `APP_PASSWORD` (or `API_TOKEN`) is set, send `X-App-Password: <pw>` or
 `Authorization: Bearer <pw>`. Inside Telegram the Mini App sends signed `initData`
@@ -355,13 +393,17 @@ Auth: if `APP_PASSWORD` (or `API_TOKEN`) is set, send `X-App-Password: <pw>` or
 
 - **Devig:** power method by default, Shin available. Implied probabilities from one book
   sum to >100%; the difference is the margin.
-- **Model:** Poisson with Dixon-Coles low-score correction; attack/defence strengths
-  shrunk toward the league mean. Elo for 2-way sports.
-- **Blend:** logarithmic opinion pool, `W_MARKET=0.7` by default.
+- **Model:** time-weighted Dixon-Coles (per league, decay `xi=0.0025`, L2 shrinkage,
+  low-score `rho` by profile likelihood) log-pooled 65/35 with an Elo/form Poisson GLM.
+  Elo for 2-way sports.
+- **Blend:** logarithmic opinion pool with the devigged market, `W_MARKET=0.7` by default.
+- **Multiple testing:** pattern z-tests get Benjamini-Hochberg q-values; the backtest
+  reports several bet filters side by side, so treat single-row wins cautiously.
 - **Staking:** fractional Kelly (0.25), 3% per bet, 15% total exposure, one outcome per event.
 - **Arbitrage:** `sum(1/odds) < 1`. Real arbs are 0.5–3% and disappear in minutes.
 - **Uncertainty:** the bundle MC assumes your probabilities are true. `GET /api/stats`
-  bootstraps the realized PnL, which is the honest test of whether an edge exists.
+  bootstraps realized ROI/PnL, scores probability quality with Brier/log-loss/ECE and
+  tracks CLV; that is the honest test of whether the model is right, not just lucky.
 
 ## Layout
 

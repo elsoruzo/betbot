@@ -76,11 +76,15 @@ class BetIn(BaseModel):
     odds: float = Field(gt=1)
     stake: float = Field(gt=0)
     p: float | None = Field(default=None, gt=0, lt=1)
+    market_p: float | None = Field(default=None, gt=0, lt=1)
+    model_p: float | None = Field(default=None, gt=0, lt=1)
     book: str = "manual"
 
 
 class SettleIn(BaseModel):
     result: Literal["win", "lose", "void"]
+    score: str | None = Field(default=None, max_length=20)
+    odds_close: float | None = Field(default=None, gt=1)
 
 
 class ArbIn(BaseModel):
@@ -355,7 +359,9 @@ def make_router(state: AppState) -> APIRouter:
         except ValueError as ex:
             raise HTTPException(400, str(ex)) from ex
         state.invalidate()
+        settled = state.ledger.auto_settle(state.store)
         hf_data.request_backup()
+        res = dict(res, auto_settled=settled)
         return res
 
     @router.post("/data/import", dependencies=guard)
@@ -367,9 +373,11 @@ def make_router(state: AppState) -> APIRouter:
             state.store.clear_results()
         added = state.store.import_results(rows)
         state.invalidate()
+        settled = state.ledger.auto_settle(state.store)
         hf_data.request_backup()
         return {"parsed": len(rows), "imported": added,
-                "stored_total": state.store.result_count()}
+                "stored_total": state.store.result_count(),
+                "auto_settled": settled}
 
     @router.delete("/data/results", dependencies=guard)
     async def data_clear():
@@ -578,25 +586,57 @@ def make_router(state: AppState) -> APIRouter:
         ev = state.store.get(body.event_id)
         if not ev:
             raise HTTPException(404, "event not found")
-        p = body.p
-        if p is None:
+        p, market_p, model_p = body.p, body.market_p, body.model_p
+        legacy_row = None
+        if p is None or market_p is None or model_p is None:
             analysis = analyze_event(ev, cfg, load_strengths(cfg))
-            row = next((r for r in (analysis or {}).get("rows", [])
-                        if r["outcome"] == body.outcome), None)
-            if not row:
-                raise HTTPException(409, "could not price that outcome")
-            p = row["p"]
-        bet_id = state.ledger.place(ev.label, body.outcome, body.book, body.odds, body.stake, p)
+            legacy_row = next((r for r in (analysis or {}).get("rows", [])
+                               if r["outcome"] == body.outcome), None)
+            if p is None:
+                if not legacy_row:
+                    raise HTTPException(409, "could not price that outcome")
+                p = legacy_row["p"]
+        if market_p is None or model_p is None:
+            # Prefer the deep-analysis ensemble (Dixon-Coles + Poisson GLM, devigged market);
+            # fall back to the legacy scan row when there is not enough history yet.
+            deep_row = None
+            try:
+                prepared = await run_in_threadpool(state.dataset)
+                modelset = await run_in_threadpool(state.modelset)
+                report = await run_in_threadpool(
+                    deep.analyse_event, state.store, cfg, ev, prepared, modelset, None)
+                deep_row = next((r for r in report.get("outcomes", [])
+                                 if r["outcome"] == body.outcome), None)
+            except Exception:  # noqa: BLE001
+                deep_row = None
+            src = deep_row or legacy_row or {}
+            if market_p is None:
+                market_p = src.get("market_p")
+            if model_p is None:
+                model_p = src.get("model_p")
+        bet_id = state.ledger.place(
+            ev.label, body.outcome, body.book, body.odds, body.stake, p,
+            event_id=ev.id, league=ev.league, sport=ev.sport, home=ev.home, away=ev.away,
+            event_start=ev.start, market_p=market_p, model_p=model_p)
         hf_data.request_backup()
         return {"id": bet_id, "bet": state.ledger.get(bet_id)}
 
+    @router.post("/bets/auto-settle", dependencies=guard)
+    async def auto_settle_bets():
+        settled = await run_in_threadpool(state.ledger.auto_settle, state.store)
+        if settled:
+            hf_data.request_backup()
+        return {"settled": len(settled), "bets": settled, "verification": state.ledger.verification()}
+
     @router.post("/bets/{bet_id}/settle", dependencies=guard)
     async def settle_bet(bet_id: int, body: SettleIn):
-        pnl = state.ledger.settle(bet_id, body.result)
+        pnl = state.ledger.settle(bet_id, body.result, score=body.score,
+                                  odds_close=body.odds_close, source="manual")
         if pnl is None:
             raise HTTPException(404, "unknown or already settled bet")
         hf_data.request_backup()
-        return {"id": bet_id, "pnl": round(pnl, 2), "bankroll": state.ledger.bankroll()}
+        return {"id": bet_id, "pnl": round(pnl, 2), "bankroll": state.ledger.bankroll(),
+                "bet": state.ledger.get(bet_id)}
 
     @router.get("/stats", dependencies=guard)
     async def stats():

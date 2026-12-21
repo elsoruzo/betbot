@@ -350,6 +350,15 @@ const I18N = {
     ledger_empty: 'No paper bets yet. Run a scan and use “Paper bet”.',
     status_open: 'open', status_win: 'win', status_lose: 'lose', status_void: 'void',
     btn_win: 'Win', btn_lose: 'Lose', btn_void: 'Void',
+    verify_title: 'Model verification', btn_auto_settle: 'Check results', verify_empty: 'No settled paper bets yet.',
+    verify_n: 'Resolved bets', verify_pred: 'Predicted win rate', verify_act: 'Actual win rate', verify_gap: 'Calibration gap',
+    verify_exp_wins: 'Expected wins', verify_exp_pnl: 'Expected / actual PnL', verify_roi: 'ROI (95% CI)',
+    verify_brier: 'Brier: blend / model / market', verify_logloss: 'Log-loss: blend / market', verify_ece: 'ECE (calibration error)',
+    verify_clv: 'Avg CLV (closing line value)', verify_beat_close: 'Beat closing line', verify_calibration: 'Calibration table',
+    verify_bin: 'predicted bin', verify_obs: 'observed', verify_by_outcome: 'By outcome', verify_level: 'Assessment',
+    verify_notes: 'Reading', verify_no_clv: 'no closing odds yet', verify_auto_done: 'Auto-settled: {n}',
+    lvl_none: 'no data', lvl_insufficient: 'sample too small', lvl_good: 'calibrated + positive CI', lvl_mixed: 'calibrated, ROI unproven', lvl_weak: 'weak / overconfident',
+    btn_settle_score: 'Settle by score', ph_score: 'score 2:1', ph_close: 'closing odds', th_pred: 'predicted', th_obs: 'observed',
     th_feature: 'feature', th_coef: 'coef', th_se: 'se', th_zt: 'z/t', th_p: 'p',
     no_history_team: '{name}: no historical matches',
     team_meta: '{w}W {d}D {l}L · {ppg} PPG · {gf}-{ga} goals · streak {res}{len}',
@@ -384,6 +393,8 @@ const I18N = {
     matches_scored: 'Matches scored', flat_bets: 'Flat-stake bets',
     lbl_hit_rate: 'Hit rate', lbl_brier_market: 'Brier / market',
     lbl_blended_skill: 'Blended skill', lbl_pure_model_skill: 'Pure-model skill',
+    lbl_logloss_market: 'Log-loss / market', lbl_ece: 'ECE (blend / model / market)', lbl_components: 'Ensemble',
+    strategies_title: 'Betting filters (flat stakes)', th_strategy: 'filter', th_n: 'bets', th_roi: 'ROI', th_ci: 'ROI 95% CI',
     th_bets: 'bets', th_hit: 'hit',
     model_testing: 'Testing…', model_ok: 'OK · {model} replied “{reply}”', model_failed_prefix: 'Failed: {err}',
     calc_arb_label: 'Decimal odds, one per outcome', calc_check: 'Check',
@@ -479,6 +490,15 @@ const I18N = {
     ledger_empty: 'Бумажных ставок пока нет. Запустите скан и нажмите «Бумажная ставка».',
     status_open: 'открыта', status_win: 'выигрыш', status_lose: 'проигрыш', status_void: 'возврат',
     btn_win: 'Выигрыш', btn_lose: 'Проигрыш', btn_void: 'Возврат',
+    verify_title: 'Проверка модели', btn_auto_settle: 'Сверить результаты', verify_empty: 'Рассчитанных бумажных ставок пока нет.',
+    verify_n: 'Рассчитано ставок', verify_pred: 'Прогноз доли побед', verify_act: 'Фактическая доля побед', verify_gap: 'Разрыв калибровки',
+    verify_exp_wins: 'Ожидаемые победы', verify_exp_pnl: 'Ожидаемый / фактический PnL', verify_roi: 'ROI (95% ДИ)',
+    verify_brier: 'Brier: бленд / модель / рынок', verify_logloss: 'Log-loss: бленд / рынок', verify_ece: 'ECE (ошибка калибровки)',
+    verify_clv: 'Средний CLV (выигрыш у закрытия)', verify_beat_close: 'Обыграли закрытие', verify_calibration: 'Таблица калибровки',
+    verify_bin: 'диапазон прогноза', verify_obs: 'факт', verify_by_outcome: 'По исходам', verify_level: 'Оценка',
+    verify_notes: 'Как читать', verify_no_clv: 'закрывающих коэффициентов пока нет', verify_auto_done: 'Автоматически рассчитано: {n}',
+    lvl_none: 'нет данных', lvl_insufficient: 'выборка мала', lvl_good: 'калибровка + ДИ выше нуля', lvl_mixed: 'калибровка есть, ROI не доказан', lvl_weak: 'слабо / переоценка',
+    btn_settle_score: 'Рассчитать по счёту', ph_score: 'счёт 2:1', ph_close: 'закрывающий кэф', th_pred: 'прогноз', th_obs: 'факт',
     th_feature: 'признак', th_coef: 'коэф.', th_se: 'ст.ош.', th_zt: 'z/t', th_p: 'p',
     no_history_team: '{name}: нет матчей в истории',
     team_meta: '{w}В {d}Н {l}П · {ppg} очк/матч · голы {gf}-{ga} · серия {res}{len}',
@@ -513,6 +533,8 @@ const I18N = {
     matches_scored: 'Оценено матчей', flat_bets: 'Ставок фикс. суммы',
     lbl_hit_rate: 'Доля попаданий', lbl_brier_market: 'Brier / рынок',
     lbl_blended_skill: 'Blended skill', lbl_pure_model_skill: 'Pure-model skill',
+    lbl_logloss_market: 'Log-loss / рынок', lbl_ece: 'ECE (бленд / модель / рынок)', lbl_components: 'Ансамбль',
+    strategies_title: 'Фильтры ставок (фикс. сумма)', th_strategy: 'фильтр', th_n: 'ставки', th_roi: 'ROI', th_ci: 'ROI 95% ДИ',
     th_bets: 'ставки', th_hit: 'попад.',
     model_testing: 'Проверка…', model_ok: 'OK · {model} ответила: «{reply}»', model_failed_prefix: 'Ошибка: {err}',
     calc_arb_label: 'Десятичные коэффициенты через пробел', calc_check: 'Проверить',
@@ -606,8 +628,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = x => (x == null || isNaN(x)) ? '—' : Number(x).toLocaleString(LANG === 'ru' ? 'ru-RU' : 'en-US',{maximumFractionDigits:2});
 const pct = x => (x == null || isNaN(x)) ? '—' : (100*Number(x)).toFixed(1) + '%';
-const signed = x => (x >= 0 ? '+' : '') + money(x);
-const signPct = x => (x >= 0 ? '+' : '') + pct(x);
+const signed = x => (x == null || isNaN(x)) ? '—' : (x >= 0 ? '+' : '') + money(x);
+const signPct = x => (x == null || isNaN(x)) ? '—' : (x >= 0 ? '+' : '') + pct(x);
 const outcomeLabel = o => {
   const k = 'outcome_' + String(o ?? '').toLowerCase();
   const v = T(k);
@@ -837,14 +859,19 @@ function betCard(r, i) {
   </div>`;
 }
 
+async function placePaper(payload) {
+  try {
+    const res = await api('/bets', {method:'POST', body: JSON.stringify(payload)});
+    toast(T('toast_paper_placed') + ' #' + res.id); loadLedger();
+    return res;
+  } catch(e) { toast(e.message); return null; }
+}
+
 async function paper(i) {
   const r = S.lastScan.bets[i]; if (!r) return;
-  try {
-    await api('/bets', {method:'POST', body: JSON.stringify({
-      event_id: r.event_id, outcome: r.outcome, odds: r.odds, stake: r.stake || 10,
-      p: r.p, book: r.book })});
-    toast(T('toast_paper_placed')); loadLedger();
-  } catch(e) { toast(e.message); }
+  await placePaper({
+    event_id: r.event_id, outcome: r.outcome, odds: r.odds, stake: r.stake || 10,
+    p: r.p, market_p: r.market_p, model_p: r.model_p, book: r.book });
 }
 
 // ---- research ---------------------------------------------------------
@@ -942,6 +969,78 @@ $('btnRefreshFeeds').onclick = async () => {
 };
 
 // ---- ledger -----------------------------------------------------------
+function verifyLevelLabel(level) {
+  return T('lvl_' + (level || 'none'));
+}
+
+function renderVerification(s) {
+  const v = s.verification || {};
+  const a = v.assessment || {};
+  const has = v.n > 0;
+  const lvlCls = a.level === 'good' ? 'ok' : (a.level === 'weak' || a.level === 'insufficient') ? 'warn' : '';
+  let html = `<div class="card"><div class="spread"><h2 style="margin:0">${esc(T('verify_title'))}</h2>
+    <button class="ghost sm" id="btnAutoSettle">${esc(T('btn_auto_settle'))}</button></div>
+    <div class="note" style="margin-top:8px">${esc(T('verify_level'))}: <span class="pill ${lvlCls}">${esc(verifyLevelLabel(a.level))}</span></div>`;
+  if (!has) {
+    html += `<div class="empty" style="margin-top:8px">${esc(T('verify_empty'))}</div>`;
+    html += (a.notes || []).map(n => `<div class="note" style="margin-top:6px">• ${esc(n)}</div>`).join('');
+    return html + '</div>';
+  }
+  const mk = v.market || {}, md = v.model || {}, clv = v.clv;
+  html += `<div class="kv"><span>${esc(T('verify_n'))}</span><b>${v.n}${v.voids ? ' (+' + v.voids + ' void)' : ''}</b></div>
+    <div class="kv"><span>${esc(T('verify_pred'))}</span><b>${pct(v.mean_p)}</b></div>
+    <div class="kv"><span>${esc(T('verify_act'))}</span><b>${pct(v.hit_rate)} <span class="muted">(${v.wins}/${v.n})</span></b></div>
+    <div class="kv"><span>${esc(T('verify_exp_wins'))}</span><b>${fmt(v.expected_wins, 1)}</b></div>
+    <div class="kv"><span>${esc(T('verify_gap'))}</span><b class="${cls(v.calibration_gap)}">${v.calibration_gap == null ? '—' : signPct(v.calibration_gap)}</b></div>
+    <div class="kv"><span>${esc(T('verify_exp_pnl'))}</span><b><span class="${cls(v.expected_pnl)}">${signed(v.expected_pnl)}</span> / <span class="${cls(v.pnl)}">${signed(v.pnl)}</span></b></div>
+    <div class="kv"><span>${esc(T('verify_roi'))}</span><b class="${cls(v.roi)}">${signPct(v.roi)} <span class="muted">[${signPct(v.roi_ci[0])}, ${signPct(v.roi_ci[1])}]</span></b></div>
+    <div class="kv"><span>${esc(T('verify_brier'))}</span><b>${fmt(v.brier, 4)} / ${fmt(md.brier, 4)} / ${fmt(mk.brier, 4)}</b></div>
+    <div class="kv"><span>${esc(T('verify_logloss'))}</span><b>${fmt(v.logloss, 4)} / ${fmt(mk.logloss, 4)}</b></div>
+    <div class="kv"><span>${esc(T('verify_ece'))}</span><b>${fmt(v.ece, 4)}</b></div>`;
+  if (clv) {
+    html += `<div class="kv"><span>${esc(T('verify_clv'))}</span><b class="${cls(clv.mean_clv)}">${signPct(clv.mean_clv)}</b></div>
+      <div class="kv"><span>${esc(T('verify_beat_close'))}</span><b>${pct(clv.beat_close_rate)} <span class="muted">(${clv.n})</span></b></div>`;
+  } else {
+    html += `<div class="kv"><span>${esc(T('verify_clv'))}</span><b class="muted">${esc(T('verify_no_clv'))}</b></div>`;
+  }
+  if (v.calibration && v.calibration.length) {
+    html += `<h3 style="margin-top:12px">${esc(T('verify_calibration'))}</h3><table class="tbl"><tr><th>${esc(T('verify_bin'))}</th><th>n</th><th>${esc(T('th_pred'))}</th><th>${esc(T('th_obs'))}</th></tr>` +
+      v.calibration.map(c => `<tr><td>${pct(c.lo)}–${pct(c.hi)}</td><td>${c.n}</td><td>${pct(c.predicted)}</td><td>${pct(c.observed)}</td></tr>`).join('') + '</table>';
+  }
+  if (v.by_outcome && Object.keys(v.by_outcome).length) {
+    html += `<h3 style="margin-top:12px">${esc(T('verify_by_outcome'))}</h3><table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>n</th><th>${esc(T('verify_pred'))}</th><th>${esc(T('verify_act'))}</th><th>ROI</th></tr>` +
+      Object.entries(v.by_outcome).map(([k, x]) => `<tr><td>${esc(outcomeLabel(k))}</td><td>${x.n}</td><td>${pct(x.mean_p)}</td><td>${pct(x.hit_rate)}</td><td class="${cls(x.roi)}">${signPct(x.roi)}</td></tr>`).join('') + '</table>';
+  }
+  if ((a.notes || []).length) {
+    html += `<div style="margin-top:10px"><div class="small muted">${esc(T('verify_notes'))}</div>` +
+      a.notes.map(n => `<div class="note" style="margin-top:6px">• ${esc(n)}</div>`).join('') + '</div>';
+  }
+  return html + '</div>';
+}
+
+function betRow(x) {
+  const probs = (x.p != null) ? `<div class="meta">p ${pct(x.p)} · ${esc(T('lbl_market'))} ${pct(x.market_p)} · model ${pct(x.model_p)}</div>` : '';
+  let body;
+  if (x.status === 'open') {
+    body = `<div class="row" style="margin-top:9px">
+        <button class="primary sm" data-settle="${x.id}|win" style="flex:1">${esc(T('btn_win'))}</button>
+        <button class="danger sm" data-settle="${x.id}|lose" style="flex:1">${esc(T('btn_lose'))}</button>
+        <button class="ghost sm" data-settle="${x.id}|void" style="flex:1">${esc(T('btn_void'))}</button></div>
+      <div class="row" style="margin-top:7px" data-score-row="${x.id}" data-outcome="${esc(x.outcome)}">
+        <input data-score-input="${x.id}" placeholder="${esc(T('ph_score'))}" style="flex:1;min-width:0">
+        <input data-close-input="${x.id}" placeholder="${esc(T('ph_close'))}" inputmode="decimal" style="flex:1;min-width:0">
+        <button class="ghost sm" data-score-settle="${x.id}" style="flex:1">${esc(T('btn_settle_score'))}</button>
+      </div>`;
+  } else {
+    const clv = (x.clv != null) ? ` · CLV ${signPct(x.clv)}` : '';
+    const score = x.score ? ` · ${esc(x.score)}` : '';
+    body = `<div class="small ${x.pnl>=0?'pos':'neg'}" style="margin-top:6px">${esc(T('ledger_pnl', {x: signed(x.pnl)}))}${score}${clv}</div>`;
+  }
+  return `<div class="bet"><div class="top"><div><div class="ev">#${x.id} ${esc(x.event)}</div>
+      <div class="meta">${esc(outcomeLabel(x.outcome))} @ ${x.odds} · ${esc(x.book)} · ${esc(T('ledger_stake', {x: money(x.stake)}))}</div>${probs}</div>
+      <span class="pill ${x.status==='win'?'ok':x.status==='lose'?'bad':''}">${esc(statusLabel(x.status))}</span></div>${body}</div>`;
+}
+
 async function loadLedger() {
   try {
     const [l, s] = await Promise.all([api('/ledger?limit=60'), api('/stats')]);
@@ -954,19 +1053,37 @@ async function loadLedger() {
     $('sMdd').textContent = money(s.max_drawdown);
     $('sCi').textContent = s.pnl_95ci && s.pnl_95ci.n ? `[${signed(s.pnl_95ci.lo)}, ${signed(s.pnl_95ci.hi)}]` : T('not_enough_data');
     const bets = l.bets || [];
-    $('ledgerBody').innerHTML = bets.length ? `<div class="card"><h2>${esc(T('ledger_bets'))}</h2>${bets.map(x => `
-      <div class="bet"><div class="top"><div><div class="ev">#${x.id} ${esc(x.event)}</div>
-        <div class="meta">${esc(outcomeLabel(x.outcome))} @ ${x.odds} · ${esc(x.book)} · ${esc(T('ledger_stake', {x: money(x.stake)}))}</div></div>
-        <span class="pill ${x.status==='win'?'ok':x.status==='lose'?'bad':''}">${esc(statusLabel(x.status))}</span></div>
-      ${x.status==='open' ? `<div class="row" style="margin-top:9px">
-        <button class="primary sm" data-settle="${x.id}|win" style="flex:1">${esc(T('btn_win'))}</button>
-        <button class="danger sm" data-settle="${x.id}|lose" style="flex:1">${esc(T('btn_lose'))}</button>
-        <button class="ghost sm" data-settle="${x.id}|void" style="flex:1">${esc(T('btn_void'))}</button></div>`
-      : `<div class="small ${x.pnl>=0?'pos':'neg'}" style="margin-top:6px">${esc(T('ledger_pnl', {x: signed(x.pnl)}))}</div>`}</div>`).join('')}</div>`
-      : `<div class="card"><div class="empty">${esc(T('ledger_empty'))}</div></div>`;
+    $('ledgerBody').innerHTML = renderVerification(s) + (bets.length
+      ? `<div class="card"><h2>${esc(T('ledger_bets'))}</h2>${bets.map(betRow).join('')}</div>`
+      : `<div class="card"><div class="empty">${esc(T('ledger_empty'))}</div></div>`);
+    const auto = $('btnAutoSettle');
+    if (auto) auto.onclick = async () => {
+      auto.disabled = true;
+      try { const r = await api('/bets/auto-settle', {method:'POST'});
+        toast(T('verify_auto_done', {n: r.settled})); loadLedger(); }
+      catch(e) { auto.disabled = false; toast(e.message); }
+    };
     document.querySelectorAll('[data-settle]').forEach(btn => btn.onclick = async () => {
       const [id, result] = btn.dataset.settle.split('|');
       try { await api(`/bets/${id}/settle`, {method:'POST', body: JSON.stringify({result})}); toast(T('toast_settled')); loadLedger(); }
+      catch(e) { toast(e.message); }
+    });
+    document.querySelectorAll('[data-score-settle]').forEach(btn => btn.onclick = async () => {
+      const id = btn.dataset.scoreSettle;
+      const row = document.querySelector(`[data-score-row="${id}"]`);
+      const outcome = row ? row.dataset.outcome : '';
+      const scoreEl = document.querySelector(`[data-score-input="${id}"]`);
+      const closeEl = document.querySelector(`[data-close-input="${id}"]`);
+      const score = scoreEl ? scoreEl.value.trim() : '';
+      const m = score.match(/^(\d+)\s*[:\-]\s*(\d+)$/);
+      if (!m) return toast(T('ph_score'));
+      const hg = parseInt(m[1], 10), ag = parseInt(m[2], 10);
+      const actual = hg > ag ? 'home' : hg === ag ? 'draw' : 'away';
+      const result = outcome === actual ? 'win' : 'lose';
+      const close = parseFloat((closeEl ? closeEl.value.trim() : '').replace(',', '.'));
+      const body = {result, score};
+      if (!isNaN(close) && close > 1) body.odds_close = close;
+      try { await api(`/bets/${id}/settle`, {method:'POST', body: JSON.stringify(body)}); toast(T('toast_settled')); loadLedger(); }
       catch(e) { toast(e.message); }
     });
   } catch(e) { console.warn(e); }
@@ -1073,7 +1190,7 @@ function renderTop(res) {
   if (!res.picks.length) {
     out.push(`<div class="card"><div class="empty">${T('empty_no_picks')}</div></div>`);
   }
-  res.picks.forEach(p => {
+  res.picks.forEach((p, i) => {
     out.push(`<div class="bet">
       <div class="top"><div><div class="ev">${esc(p.event.home)} - ${esc(p.event.away)}</div>
         <div class="meta">${esc(outcomeLabel(p.outcome))} @ ${p.odds} · ${esc(p.book)}</div></div>
@@ -1085,10 +1202,19 @@ function renderTop(res) {
         <div><span>${esc(T('lbl_confidence'))}</span><b>${esc(confLabel(p.confidence_label))}</b></div>
       </div>
       <div class="note" style="margin-top:8px">${esc(p.reason)}</div>
-      <button class="ghost sm" data-report="${esc(p.event.id)}" style="width:100%;margin-top:9px">${esc(T('btn_full_report'))}</button>
+      <div class="row" style="margin-top:9px">
+        <button class="primary sm" data-paper-top="${i}" style="flex:1">${esc(T('btn_paper_bet'))}</button>
+        <button class="ghost sm" data-report="${esc(p.event.id)}" style="flex:1">${esc(T('btn_full_report'))}</button>
+      </div>
     </div>`);
   });
   $('topBody').innerHTML = out.join('');
+  S.lastTop = res.picks;
+  document.querySelectorAll('[data-paper-top]').forEach(b => b.onclick = () => {
+    const p = (S.lastTop || [])[Number(b.dataset.paperTop)]; if (!p) return;
+    placePaper({event_id: p.event.id, outcome: p.outcome, odds: p.odds, stake: p.stake || 10,
+                p: p.p, market_p: p.market_p, model_p: p.model_p, book: p.book});
+  });
   document.querySelectorAll('[data-report]').forEach(b => b.onclick = () => runAnalysis(b.dataset.report));
 }
 
@@ -1124,9 +1250,10 @@ function renderReport(r) {
       <td>${o.best_odds.toFixed(2)}<div class="muted" style="font-size:10px">${esc(o.book)}</div></td>
       <td class="${cls(o.ev)}">${signPct(o.ev)}</td>
       <td>${money(o.stake)}</td>
-      <td><span class="pill ${o.confidence_label === 'high' ? 'ok' : o.confidence_label === 'low' ? 'bad' : 'warn'}">${esc(confLabel(o.confidence_label))}</span></td></tr>`).join('');
+      <td><span class="pill ${o.confidence_label === 'high' ? 'ok' : o.confidence_label === 'low' ? 'bad' : 'warn'}">${esc(confLabel(o.confidence_label))}</span></td>
+      <td><button class="ghost sm" data-paper-report="${o.outcome}" title="${esc(T('btn_paper_bet'))}">${o.ev > 0 ? '＋' : '·'}</button></td></tr>`).join('');
     out.push(`<div class="card"><h2>${esc(T('priced_outcomes'))}</h2>
-      <table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_market'))}</th><th>${esc(T('th_model'))}</th><th>${esc(T('th_blend'))}</th><th>${esc(T('th_best'))}</th><th>${esc(T('th_ev'))}</th><th>${esc(T('th_stake'))}</th><th>${esc(T('th_conf'))}</th></tr>${rows}</table>
+      <table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_market'))}</th><th>${esc(T('th_model'))}</th><th>${esc(T('th_blend'))}</th><th>${esc(T('th_best'))}</th><th>${esc(T('th_ev'))}</th><th>${esc(T('th_stake'))}</th><th>${esc(T('th_conf'))}</th><th></th></tr>${rows}</table>
       <div class="note" style="margin-top:8px">${esc(T('market_note', {
         refs: (r.market.ref_books || []).join(', ') || T('available_books'),
         books: (r.market.price_books || []).join(', ') || T('all_books'),
@@ -1186,6 +1313,12 @@ function renderReport(r) {
   }
 
   $('reportBody').innerHTML = out.join('');
+  document.querySelectorAll('[data-paper-report]').forEach(b => b.onclick = () => {
+    const r = S.lastReport; if (!r) return;
+    const o = (r.outcomes || []).find(x => x.outcome === b.dataset.paperReport); if (!o) return;
+    placePaper({event_id: r.event.id, outcome: o.outcome, odds: o.best_odds, stake: o.stake || 10,
+                p: o.p, market_p: o.market_p, model_p: o.model_p, book: o.book});
+  });
 }
 
 async function runAnalysis(id) {
@@ -1193,6 +1326,7 @@ async function runAnalysis(id) {
   $('chartBody').innerHTML = '';
   try {
     const r = await api('/analysis/' + encodeURIComponent(id));
+    S.lastReport = r;
     renderReport(r);
     try {
       const svg = await apiText('/charts/' + encodeURIComponent(id) + '.svg');
@@ -1212,16 +1346,26 @@ async function renderBacktest() {
   }
   const by = Object.entries(b.by_outcome || {}).map(([k, v]) =>
     `<tr><td>${esc(outcomeLabel(k))}</td><td>${v.n}</td><td class="${cls(v.roi)}">${signPct(v.roi)}</td><td>${pct(v.hit)}</td></tr>`).join('');
+  const strategies = (b.strategies || []).map(x =>
+    `<tr><td>${esc(x.label)}${x.default ? ' <span class="pill ok">★</span>' : ''}</td><td>${x.bets}</td>
+     <td class="${cls(x.roi)}">${signPct(x.roi)}</td>
+     <td class="muted">[${signPct(x.roi_ci[0])}, ${signPct(x.roi_ci[1])}]</td><td>${pct(x.hit_rate)}</td></tr>`).join('');
+  const comp = b.model_components || {};
   $('btBody').innerHTML = `<div class="card"><h2>${esc(T('walkforward'))}</h2>
     <div class="kv"><span>${esc(T('matches_scored'))}</span><b>${b.matches}</b></div>
     <div class="kv"><span>${esc(T('flat_bets'))}</span><b>${b.bets}</b></div>
     <div class="kv"><span>${esc(T('lbl_roi'))}</span><b class="${cls(b.roi)}">${signPct(b.roi)}</b></div>
     <div class="kv"><span>${esc(T('lbl_roi_ci'))}</span><b>[${signPct(b.roi_ci[0])}, ${signPct(b.roi_ci[1])}]</b></div>
     <div class="kv"><span>${esc(T('lbl_hit_rate'))}</span><b>${pct(b.hit_rate)}</b></div>
-    <div class="kv"><span>${esc(T('lbl_brier_market'))}</span><b>${b.brier.toFixed(4)} / ${b.market_brier.toFixed(4)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_brier_market'))}</span><b>${fmt(b.brier, 4)} / ${fmt(b.market_brier, 4)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_logloss_market'))}</span><b>${fmt(b.logloss, 4)} / ${fmt(b.market_logloss, 4)}</b></div>
+    <div class="kv"><span>${esc(T('lbl_ece'))}</span><b>${fmt(b.ece, 4)} / ${fmt(b.ece_model, 4)} / ${fmt(b.ece_market, 4)}</b></div>
+    ${comp.components ? `<div class="kv"><span>${esc(T('lbl_components'))}</span><b>Dixon-Coles ${Math.round((comp.dixon_coles || 0) * 100)}% · GLM ${Math.round((comp.poisson_glm || 0) * 100)}%</b></div>` : ''}
     <div class="kv"><span>${esc(T('lbl_blended_skill'))}</span><b class="${cls(b.skill_brier)}">${b.skill_brier >= 0 ? '+' : ''}${b.skill_brier.toFixed(3)}</b></div>
     <div class="kv"><span>${esc(T('lbl_pure_model_skill'))}</span><b class="${cls(b.skill_model)}">${b.skill_model >= 0 ? '+' : ''}${b.skill_model.toFixed(3)}</b></div>
     <table class="tbl" style="margin-top:10px"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_bets'))}</th><th>ROI</th><th>${esc(T('th_hit'))}</th></tr>${by}</table>
+    ${strategies ? `<h3 style="margin-top:12px">${esc(T('strategies_title'))}</h3>
+      <table class="tbl"><tr><th>${esc(T('th_strategy'))}</th><th>${esc(T('th_n'))}</th><th>${esc(T('th_roi'))}</th><th>${esc(T('th_ci'))}</th><th>${esc(T('th_hit'))}</th></tr>${strategies}</table>` : ''}
     <div class="note" style="margin-top:8px">${esc(b.note || '')}</div>
     <div class="chart" id="btChart"></div></div>`;
   try {
