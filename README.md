@@ -250,6 +250,15 @@ The Analysis tab and `/api/analysis/{event_id}` return one report per stored eve
   65% with the Elo/form Poisson GLM to form the pure model; the ensemble is then
   log-pooled with the devigged market. The event report shows both components, expected
   goals and each team's attack/defence strength.
+- **Name resolution**: Russian bookmakers publish Cyrillic club and league names ("Арсенал",
+  "АПЛ", "Серия A") while the imported football-data history is in English. `betbot/teamnames.py`
+  maps known aliases to the history spelling before any lookup, so live events actually reach
+  the regression models. The mapping is conservative: a club is translated only if the target
+  exists in stored history; an unknown club gets no model estimate instead of a guess.
+- **Cross-league ties**: the goal models are calibrated inside one league and their ratings are
+  not comparable across leagues, so Champions League / Europa League matches between clubs from
+  different domestic leagues stay market-only (the report says so explicitly). Matches between
+  two clubs from the same stored league still get the model.
 - **Prediction**: expected goals, full scoreline matrix and 90% intervals from draws of
   the coefficient distribution (multivariate normal).
 - **History**: league baselines, team form (last 10), head-to-head, rest days.
@@ -421,6 +430,7 @@ betbot/models.py       Dixon-Coles, Elo
 betbot/datacollect.py  football-data.co.uk, OpenLigaDB, CSV import
 betbot/stats.py        pure-Python regression, bootstrap, tests, indicators
 betbot/analysis.py     regression model, patterns, technical, backtest, ranking
+betbot/teamnames.py    Cyrillic bookmaker team/league aliases -> history spelling
 betbot/charts.py       inline SVG charts (line/bar/heatmap/scatter/donut)
 betbot/ledger.py       paper trading
 betbot/llm.py          OpenAI-compatible + Anthropic clients

@@ -187,6 +187,77 @@ def test_ranking_and_charts(synthetic, tmp_path):
     store.close()
 
 
+def test_team_name_resolution_enables_model(tmp_path):
+    """Winline Cyrillic names must resolve to the English history spelling."""
+    names = {"Team 0": "Arsenal", "Team 1": "Chelsea", "Team 2": "Liverpool",
+             "Team 3": "Tottenham", "Team 4": "Everton", "Team 5": "Fulham",
+             "Team 6": "Brentford", "Team 7": "Newcastle", "Team 8": "Aston Villa",
+             "Team 9": "Brighton"}
+    rows = []
+    for r in synthetic_rows():
+        item = dict(r, league="England Premier League", home=names[r["home"]],
+                    away=names[r["away"]])
+        rows.append(item)
+    store = Store(str(tmp_path / "events.db"))
+    store.import_results(rows)
+    cfg = Config()
+    event = Event("ars-che", "football", "АПЛ", "Арсенал", "Челси", "2026-06-01",
+                  {"winline": {"home": 2.10, "draw": 3.40, "away": 3.50}})
+    store.upsert(event)
+    prepared = analysis.prepare(store.results())
+    assert prepared["team_league"]["Arsenal"] == "England Premier League"
+    report = analysis.analyse_event(store, cfg, event, prepared)
+    assert report["resolved"]["home"] == "Arsenal"
+    assert report["resolved"]["away"] == "Chelsea"
+    assert report["resolved"]["league"] == "England Premier League"
+    assert report["model"] and report["model"]["dc"]
+    assert all(o["model_p"] is not None for o in report["outcomes"])
+    assert report["team"]["home"]["n"] > 0
+
+    # An ambiguous league label with unknown clubs must not borrow another league.
+    unknown = Event("bar-bla", "football", "Лига 1", "Барнсли", "Блэкпул", "2026-06-01",
+                    {"winline": {"home": 2.40, "draw": 3.30, "away": 3.00}})
+    report2 = analysis.analyse_event(store, cfg, unknown, prepared)
+    assert report2["model"] is None
+    assert report2["resolved"]["league"] == "Лига 1"
+    assert all(o["model_p"] is None for o in report2["outcomes"])
+
+    # Two known clubs from different leagues: the within-league models must not be
+    # extrapolated across leagues, so a Champions League tie stays market-only.
+    it_names = {"Team 0": "Inter", "Team 1": "Milan", "Team 2": "Juventus",
+                "Team 3": "Napoli", "Team 4": "Roma", "Team 5": "Lazio",
+                "Team 6": "Atalanta", "Team 7": "Fiorentina", "Team 8": "Bologna",
+                "Team 9": "Torino"}
+    store.import_results([dict(r, league="Italy Serie A", home=it_names[r["home"]],
+                               away=it_names[r["away"]]) for r in synthetic_rows()])
+    prepared2 = analysis.prepare(store.results())
+    cross = Event("ars-mil", "football", "Лига Чемпионов", "Арсенал", "Милан", "2026-06-01",
+                  {"winline": {"home": 2.20, "draw": 3.30, "away": 3.10}})
+    report3 = analysis.analyse_event(store, cfg, cross, prepared2)
+    assert report3["model"] is None
+    assert report3["resolved"]["same_league"] is False
+    assert report3["resolved"]["leagues"] == {"home": "England Premier League",
+                                               "away": "Italy Serie A"}
+    assert any("Cross-league" in c for c in report3["conclusions"])
+    assert all(o["model_p"] is None for o in report3["outcomes"])
+    store.close()
+
+
+def test_teamnames_module():
+    from betbot import teamnames
+    known_teams = {"Arsenal", "Chelsea", "Man United", "Paris SG", "Inter"}
+    known_leagues = {"England Premier League", "France Ligue 1", "Italy Serie A"}
+    assert teamnames.resolve_team("Арсенал", known_teams) == "Arsenal"
+    assert teamnames.resolve_team("Манчестер Юнайтед", known_teams) == "Man United"
+    assert teamnames.resolve_team("ПСЖ", known_teams) == "Paris SG"
+    assert teamnames.resolve_team("Интер М", known_teams) == "Inter"
+    assert teamnames.resolve_team("Барнсли", known_teams) == "Барнсли"
+    assert teamnames.resolve_league("АПЛ", known_leagues) == "England Premier League"
+    assert teamnames.resolve_league("Серия A", known_leagues) == "Italy Serie A"
+    assert teamnames.resolve_league("Лига 1", known_leagues) == "France Ligue 1"
+    assert teamnames.resolve_league("Лига 2", known_leagues) == "Лига 2"
+
+
 def test_csv_parser_and_result_import(tmp_path):
     csv_text = (
         "Date,Home,Away,HG,AG,League,PSCH,PSCD,PSCA\n"

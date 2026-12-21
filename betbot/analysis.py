@@ -18,7 +18,7 @@ import math
 import time
 from collections import defaultdict
 
-from . import leagues, models, stats
+from . import leagues, models, stats, teamnames
 from .mathx import devig_power, kelly_fraction, log_pool
 from .unstable import weight_for_book
 from .odds import Event
@@ -113,9 +113,13 @@ def prepare(rows) -> dict:
     walk-forward backtest honest.
     """
     elo, hist = {}, defaultdict(list)
+    league_counts = defaultdict(lambda: defaultdict(int))
     out = []
     for r in sorted(rows, key=lambda x: (_date_key(x.get("date")), x.get("id", 0))):
         home, away = r["home"], r["away"]
+        if r.get("league"):
+            league_counts[home][r["league"]] += 1
+            league_counts[away][r["league"]] += 1
         eh, ea = elo.get(home, 1500.0), elo.get(away, 1500.0)
         hf = _form_snapshot(hist[home], r["date"])
         af = _form_snapshot(hist[away], r["date"])
@@ -141,7 +145,9 @@ def prepare(rows) -> dict:
         elo[home], elo[away] = eh + delta, ea - delta
         hist[home].append(_result_row(r, "home"))
         hist[away].append(_result_row(r, "away"))
-    return {"rows": out, "elo": elo, "hist": hist}
+    team_league = {team: max(counts.items(), key=lambda kv: kv[1])[0]
+                   for team, counts in league_counts.items() if counts}
+    return {"rows": out, "elo": elo, "hist": hist, "team_league": team_league}
 
 
 def _form_snapshot(entries, before_date: str, n: int = 5) -> dict:
@@ -772,28 +778,42 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
                   backtest_result=None) -> dict:
     prepared = prepared or prepare(store.results())
     rows_all = prepared["rows"]
-    if event.league:
-        league_rows = [r for r in rows_all if r.get("league") == event.league]
-    else:
-        league_rows = []
+    # Winline publishes Cyrillic names while football-data history is English.
+    # Resolve both teams to the history spelling (conservative: an unknown name
+    # stays as-is, which means no model estimate rather than a wrong one).
+    known_teams = prepared["hist"].keys()
+    home_res = teamnames.resolve_team(event.home, known_teams)
+    away_res = teamnames.resolve_team(event.away, known_teams)
+    hist_h, name_h = _team_history(prepared, home_res)
+    hist_a, name_a = _team_history(prepared, away_res)
+    # Bookmaker league labels are ambiguous: "Лига 1" is used for France,
+    # England League One, Indonesia, Thailand... Resolve a league only when both
+    # clubs are known in history, and let the stored history identify the league.
+    team_league = prepared.get("team_league") or {}
+    lg_h = team_league.get(name_h) if hist_h else None
+    lg_a = team_league.get(name_a) if hist_a else None
+    # The goal models (Dixon-Coles, Elo/form GLM) are calibrated within a single
+    # league; their ratings are not comparable across leagues, so a cross-league
+    # tie (e.g. Champions League) stays market-only rather than inventing a number.
+    same_league = bool(lg_h and lg_a and lg_h == lg_a)
+    league_res = lg_h if same_league else ""
+    league_rows = [r for r in rows_all if r.get("league") == league_res] if league_res else []
     if len(league_rows) < 60:
         league_rows = rows_all
     league = league_stats(league_rows)
     market = _market_block(event, cfg)
-    modelset = modelset or fit_models(rows_all, event.league if event.league else None)
-    hist_h, name_h = _team_history(prepared, event.home)
-    hist_a, name_a = _team_history(prepared, event.away)
+    modelset = modelset or fit_models(rows_all)
     team_h = team_summary(hist_h, 10)
     team_a = team_summary(hist_a, 10)
-    h2h = head_to_head(rows_all, event.home, event.away)
-    found = _match_rows(prepared, event.home, event.away)
+    h2h = head_to_head(rows_all, name_h, name_a)
+    found = _match_rows(prepared, name_h, name_a)
     before = found[-1]["date"] if found else ""
-    patterns = find_patterns(prepared, event.home, event.away, before or "9999-12-31", league)
+    patterns = find_patterns(prepared, name_h, name_a, before or "9999-12-31", league)
     tech = technical(store, event)
     skill = (backtest_result or {}).get("skill_brier", 0.0) if (backtest_result or {}).get("available") else 0.0
 
     model_block = None
-    if modelset.get("available") and hist_h and hist_a:
+    if modelset.get("available") and hist_h and hist_a and same_league:
         # features as of now: final Elo and the most recent form snapshots
         eh = prepared["elo"].get(name_h, 1500.0)
         ea = prepared["elo"].get(name_a, 1500.0)
@@ -807,7 +827,7 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
         pred = predict(modelset, f)
         glm_probs = dict(pred["probs"])
         glm_eg = dict(pred["expected_goals"])
-        dc_model = _dc_for(prepared, event.league or "")
+        dc_model = _dc_for(prepared, league_res)
         dc_pred = models.dixon_coles_probs(dc_model, name_h or event.home, name_a or event.away)
         if dc_pred and not (dc_pred["known"]["home"] and dc_pred["known"]["away"]):
             dc_pred = None
@@ -930,15 +950,22 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
             f"{model_block['train']} matches. Its 1X2 Brier/log-loss skill against the market is "
             "reported in Backtest; the market is a strong opponent.")
     else:
-        missing = []
-        if not hist_h:
-            missing.append(event.home)
-        if not hist_a:
-            missing.append(event.away)
-        conclusions.append(
-            ("No historical results for " + ", ".join(missing) + ". " if missing else "")
-            + "Market-only analysis: collect a league with /collect or import a CSV that "
-              "contains these teams to enable the regression.")
+        if hist_h and hist_a and not same_league:
+            conclusions.append(
+                f"Cross-league match: {name_h} ({lg_h or 'unknown league'}) vs "
+                f"{name_a} ({lg_a or 'unknown league'}). The goal models are calibrated "
+                "within one league, so no cross-league model probability is issued; the "
+                "market price is used.")
+        else:
+            missing = []
+            if not hist_h:
+                missing.append(event.home)
+            if not hist_a:
+                missing.append(event.away)
+            conclusions.append(
+                ("No historical results for " + ", ".join(missing) + ". " if missing else "")
+                + "Market-only analysis: collect a league with /collect or import a CSV that "
+                  "contains these teams to enable the regression.")
     sig = [p for p in patterns if p["verdict"] == "signal"][:2]
     if sig:
         conclusions.append("Patterns that survive a significance test: " +
@@ -961,6 +988,9 @@ def analyse_event(store, cfg, event: Event, prepared=None, modelset=None,
                      "home": event.home, "away": event.away, "start": event.start},
                   **leagues.event_taxonomy(event)},
         "generated": int(time.time()),
+        "resolved": {"home": name_h, "away": name_a,
+                     "league": league_res or event.league,
+                     "leagues": {"home": lg_h, "away": lg_a}, "same_league": same_league},
         "market": {"keys": market["keys"],
                    "probs": {k: round(v, 5) for k, v in zip(ORDER, market["probs"])}
                    if market["probs"] else None,
