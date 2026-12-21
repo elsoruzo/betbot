@@ -125,6 +125,54 @@ def test_paper_bet_auto_settles_from_imported_results(tmp_path):
         assert client.post("/api/bets/auto-settle").json()["settled"] == 0
 
 
+def test_patch_and_delete_paper_bet(tmp_path):
+    client, _, _ = build(tmp_path, password="s3cret")
+    h = {"X-App-Password": "s3cret"}
+    with client:
+        scan = client.post("/api/scan", json={}, headers=h).json()
+        bet = scan["bets"][0]
+        assert "start" in bet and "league" in bet
+        placed = client.post("/api/bets", json={
+            "event_id": bet["event_id"], "outcome": bet["outcome"],
+            "odds": bet["odds"], "stake": 10, "book": bet["book"]}, headers=h)
+        assert placed.status_code == 200, placed.text
+        bet_id = placed.json()["id"]
+        # Auth guard covers the new mutation routes too.
+        assert client.patch(f"/api/bets/{bet_id}", json={"stake": 5}).status_code == 401
+        assert client.delete(f"/api/bets/{bet_id}").status_code == 401
+        edited = client.patch(f"/api/bets/{bet_id}", json={
+            "stake": 25, "odds": 2.4, "outcome": "away", "book": "fonbet"}, headers=h)
+        assert edited.status_code == 200, edited.text
+        row = edited.json()["bet"]
+        assert row["stake"] == pytest.approx(25) and row["odds"] == pytest.approx(2.4)
+        assert row["outcome"] == "away" and row["book"] == "fonbet"
+        assert row["expected_pnl"] == pytest.approx(25 * (row["p"] * 2.4 - 1))
+        assert row["status"] == "open" and row["pnl"] == pytest.approx(0.0)
+        # Settle through the edit endpoint and verify stats follow.
+        settled = client.patch(f"/api/bets/{bet_id}", json={
+            "result": "win", "score": "1:0", "odds_close": 2.0}, headers=h)
+        assert settled.status_code == 200, settled.text
+        row = settled.json()["bet"]
+        assert row["status"] == "win" and row["pnl"] == pytest.approx(25 * 1.4)
+        assert row["clv"] == pytest.approx(2.4 / 2.0 - 1)
+        stats = client.get("/api/stats", headers=h).json()
+        assert stats["settled"] == 1 and stats["wins"] == 1
+        assert stats["pnl"] == pytest.approx(35.0)
+        # Bad payloads are rejected without changing the bet.
+        assert client.patch(f"/api/bets/{bet_id}", json={"odds": 0.5}, headers=h).status_code == 422
+        assert client.patch(f"/api/bets/{bet_id}", json={"book": "   "}, headers=h).status_code == 400
+        assert client.patch(f"/api/bets/{bet_id}", json={}, headers=h).status_code == 400
+        assert client.patch("/api/bets/99999", json={"stake": 5}, headers=h).status_code == 404
+        assert client.get(f"/api/ledger?status=win", headers=h).json()["bets"][0]["stake"] == pytest.approx(25)
+        # Delete removes the bet and updates the ledger/bankroll.
+        gone = client.delete(f"/api/bets/{bet_id}", headers=h)
+        assert gone.status_code == 200 and gone.json()["ok"] is True
+        assert gone.json()["bankroll"]["balance"] == pytest.approx(1000.0)
+        assert client.delete(f"/api/bets/{bet_id}", headers=h).status_code == 404
+        assert client.get("/api/ledger", headers=h).json()["bets"] == []
+        assert client.get("/api/stats", headers=h).json()["settled"] == 0
+
+
 def test_auth(tmp_path):
     client, _, _ = build(tmp_path, password="s3cret")
     with client:

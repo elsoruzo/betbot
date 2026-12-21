@@ -58,6 +58,50 @@ def test_auto_settle_matches_results_and_computes_clv(tmp_path):
     assert lg.auto_settle(store) == []
 
 
+def test_update_and_delete_paper_bet(tmp_path):
+    lg = Ledger(str(tmp_path / "ledger.db"), 1000)
+    bid = lg.place("Arsenal - Chelsea", "home", "winline", 2.0, 10, 0.5,
+                   event_start="2026-12-20T15:00:00Z", market_p=0.48, model_p=0.55)
+    # Edit an open bet: derived expected_pnl follows odds/stake/p; PnL stays 0.
+    row = lg.update(bid, {"odds": 2.5, "stake": 20, "p": 0.6, "outcome": "away",
+                          "book": "fonbet", "market_p": 0.5, "model_p": 0.62,
+                          "event_start": "2026-12-21T18:00:00Z"})
+    assert row["outcome"] == "away" and row["book"] == "fonbet"
+    assert row["odds"] == pytest.approx(2.5) and row["stake"] == pytest.approx(20)
+    assert row["p"] == pytest.approx(0.6) and row["model_p"] == pytest.approx(0.62)
+    assert row["expected_pnl"] == pytest.approx(20 * (0.6 * 2.5 - 1))
+    assert row["status"] == "open" and row["pnl"] == pytest.approx(0.0)
+    assert row["event_start"] == "2026-12-21T18:00:00Z" and row["clv"] is None
+    # Settle it, then fix the result and closing odds through the same edit path.
+    lg.settle(bid, "lose", score="0:1", odds_close=2.2)
+    assert lg.get(bid)["pnl"] == pytest.approx(-20.0)
+    fixed = lg.update(bid, {"result": "win", "score": "3:1", "odds_close": 2.0})
+    assert fixed["status"] == "win" and fixed["score"] == "3:1"
+    assert fixed["pnl"] == pytest.approx(20 * (2.5 - 1))
+    assert fixed["clv"] == pytest.approx(2.5 / 2.0 - 1)
+    assert fixed["settle_source"] == "manual:edit"
+    # Changing the price of a settled bet recalculates PnL and CLV.
+    repriced = lg.update(bid, {"odds": 3.0})
+    assert repriced["pnl"] == pytest.approx(40.0)
+    assert repriced["clv"] == pytest.approx(3.0 / 2.0 - 1)
+    assert repriced["expected_pnl"] == pytest.approx(20 * (0.6 * 3.0 - 1))
+    # Clearing a probability or closing odds resets derived fields.
+    cleared = lg.update(bid, {"market_p": None, "odds_close": None})
+    assert cleared["market_p"] is None and cleared["clv"] is None
+    # Validation leaves the stored row untouched.
+    for bad in ({"odds": 0.5}, {"stake": -1}, {"outcome": "over"}, {"p": 1.2},
+                {"result": "push"}, {"book": "  "}, {"nope": 1}):
+        with pytest.raises(ValueError):
+            lg.update(bid, bad)
+    assert lg.get(bid)["odds"] == pytest.approx(3.0)
+    assert lg.update(99999, {"odds": 2.0}) is None
+    # Delete removes the row; a second delete reports nothing removed.
+    assert lg.delete(bid) is True
+    assert lg.get(bid) is None
+    assert lg.delete(bid) is False
+    assert lg.stats()["settled"] == 0
+
+
 def test_fuzzy_team_names_are_conservative():
     assert ledger_mod._name_match("Man United", "Manchester United")
     assert ledger_mod._name_match("Arsenal", "Arsenal FC")

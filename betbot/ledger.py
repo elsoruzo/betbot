@@ -153,6 +153,106 @@ class Ledger:
                  source, time.time(), bet_id))
         return pnl
 
+    def update(self, bet_id: int, changes: dict) -> dict | None:
+        """Edit a paper bet (open or settled) and recompute derived numbers.
+
+        ``changes`` may contain outcome, book, odds, stake, p, market_p, model_p,
+        event_start, result, score and odds_close.  ``result`` changes the settlement
+        status; PnL, expected PnL and CLV are recalculated from the merged row so an
+        edited bet never keeps stale derived values.
+        """
+        allowed = {"outcome", "book", "odds", "stake", "p", "market_p", "model_p",
+                   "event_start", "result", "score", "odds_close"}
+        unknown = set(changes) - allowed
+        if unknown:
+            raise ValueError(f"cannot edit: {sorted(unknown)}")
+        with self.lock, self.db:
+            row = self.db.execute("SELECT * FROM bets WHERE id=?", (bet_id,)).fetchone()
+            if not row:
+                return None
+            cur = dict(row)
+            upd: dict = {}
+
+            def prob(name):
+                v = changes[name]
+                if v is None:
+                    return None
+                v = float(v)
+                if not (0 < v < 1 and math.isfinite(v)):
+                    raise ValueError(f"{name} must be between 0 and 1")
+                return v
+
+            if "outcome" in changes:
+                if changes["outcome"] not in OUTCOMES:
+                    raise ValueError(f"outcome must be one of {OUTCOMES}")
+                upd["outcome"] = changes["outcome"]
+            if "book" in changes:
+                book = str(changes["book"] if changes["book"] is not None else "").strip()
+                if not book:
+                    raise ValueError("book cannot be empty")
+                upd["book"] = book[:40]
+            if "odds" in changes:
+                if changes["odds"] is None:
+                    raise ValueError("odds cannot be empty")
+                odds = float(changes["odds"])
+                if not (odds > 1 and math.isfinite(odds)):
+                    raise ValueError("odds must be greater than 1")
+                upd["odds"] = odds
+            if "stake" in changes:
+                if changes["stake"] is None:
+                    raise ValueError("stake cannot be empty")
+                stake = float(changes["stake"])
+                if not (stake > 0 and math.isfinite(stake)):
+                    raise ValueError("stake must be greater than 0")
+                upd["stake"] = stake
+            for name in ("p", "market_p", "model_p"):
+                if name in changes:
+                    upd[name] = prob(name)
+            if "event_start" in changes:
+                upd["event_start"] = str(changes["event_start"] or "")[:40]
+            if "result" in changes:
+                if changes["result"] not in RESULTS:
+                    raise ValueError(f"result must be one of {RESULTS}")
+                upd["status"] = changes["result"]
+                upd["settle_source"] = "manual:edit"
+                upd["settled_ts"] = time.time()
+            if "score" in changes:
+                score = changes["score"]
+                upd["score"] = str(score).strip()[:20] if score not in (None, "") else None
+            if "odds_close" in changes:
+                close = changes["odds_close"]
+                if close in (None, ""):
+                    upd["odds_close"] = None
+                else:
+                    close = float(close)
+                    if not (close > 1 and math.isfinite(close)):
+                        raise ValueError("closing odds must be greater than 1")
+                    upd["odds_close"] = close
+
+            merged = dict(cur, **upd)
+            odds, stake = float(merged["odds"]), float(merged["stake"])
+            p = merged.get("p")
+            upd["expected_pnl"] = (stake * (float(p) * odds - 1.0)) if p is not None else None
+            status = merged.get("status") or "open"
+            if status in RESULTS:
+                upd["pnl"] = {"win": stake * (odds - 1.0), "lose": -stake, "void": 0.0}[status]
+            else:
+                upd["pnl"] = 0.0
+            close = merged.get("odds_close")
+            if close is not None and float(close) > 1 and odds:
+                upd["clv"] = odds / float(close) - 1.0
+            else:
+                upd["clv"] = None
+            cols = ", ".join(f"{k}=?" for k in upd)
+            self.db.execute(f"UPDATE bets SET {cols} WHERE id=?", (*upd.values(), bet_id))
+            out = self.db.execute("SELECT * FROM bets WHERE id=?", (bet_id,)).fetchone()
+            return dict(out) if out else None
+
+    def delete(self, bet_id: int) -> bool:
+        with self.lock, self.db:
+            cur = self.db.execute("DELETE FROM bets WHERE id=?", (bet_id,))
+            return cur.rowcount > 0
+
     def auto_settle(self, store) -> list[dict]:
         """Settle open 1X2 paper bets whose match now appears in ``store.results()``.
 

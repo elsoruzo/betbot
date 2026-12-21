@@ -108,6 +108,7 @@ def event_payload(ev, cfg=None) -> dict:
 
 def row_payload(r) -> dict:
     return {"event_id": r["event"].id, "event": r["event"].label, "outcome": r["outcome"],
+            "start": r["event"].start, "league": r["event"].league,
             "p": round(r["p"], 5), "market_p": round(r["market_p"], 5),
             "model_p": round(r["model_p"], 5) if r["model_p"] is not None else None,
             "book": r["book"], "odds": r["odds"], "ev": round(r["ev"], 5),

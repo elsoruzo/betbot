@@ -62,6 +62,27 @@ label{font-size:12px;color:var(--muted);display:block;margin:0 0 5px}
 .bet .stats b{font-size:13px;font-variant-numeric:tabular-nums}
 .pos{color:var(--accent)} .neg{color:var(--danger)} .warn{color:var(--warn)}
 .arb{border-color:rgba(61,220,151,.4);background:linear-gradient(180deg,rgba(61,220,151,.08),var(--panel2))}
+.bet.hot{position:relative;border-color:rgba(61,220,151,.55);background:linear-gradient(180deg,rgba(61,220,151,.13),var(--panel2) 70%);
+  box-shadow:0 0 0 1px rgba(61,220,151,.18),0 6px 22px rgba(61,220,151,.10)}
+.bet.hot.top1{border-color:rgba(255,200,87,.78);background:linear-gradient(135deg,rgba(255,200,87,.20),rgba(61,220,151,.12) 55%,var(--panel2));
+  box-shadow:0 0 0 2px rgba(255,200,87,.35),0 0 26px rgba(255,200,87,.28);animation:hotGlow 2.4s ease-in-out infinite}
+@keyframes hotGlow{0%,100%{box-shadow:0 0 0 2px rgba(255,200,87,.30),0 0 18px rgba(255,200,87,.20)}50%{box-shadow:0 0 0 2px rgba(255,200,87,.62),0 0 30px rgba(255,200,87,.40)}}
+.hot-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;
+  padding:4px 9px;border-radius:999px;background:linear-gradient(135deg,#ffc857,#ff9f43);color:#1b1200;
+  box-shadow:0 2px 10px rgba(255,159,67,.35);white-space:nowrap}
+.bet.hot:not(.top1) .hot-badge{background:linear-gradient(135deg,var(--accent),#2bbf83);color:#04120b;box-shadow:0 2px 10px rgba(61,220,151,.25)}
+.profit{font-size:13px;font-weight:700;color:var(--accent);margin-top:6px;font-variant-numeric:tabular-nums}
+.bet.top1 .profit{font-size:15px;color:#ffd57a}
+.evtime{font-size:12px;color:var(--accent2);margin-top:3px;font-variant-numeric:tabular-nums}
+.hotrow td{background:rgba(61,220,151,.10)}
+.hotrow.top1 td{background:rgba(255,200,87,.16)}
+.help-btn{width:30px;height:30px;border-radius:50%;padding:0;background:var(--panel2);border:1px solid var(--line);
+  color:var(--accent2);font-weight:800;font-size:15px;flex-shrink:0;line-height:1}
+.sheet .help{font-size:13px;line-height:1.5}
+.sheet .help h4{margin:14px 0 4px;font-size:13px;color:var(--accent)}
+.sheet .help ul{margin:4px 0;padding-left:18px}
+.sheet .help li{margin:5px 0}
+.bet .actions{display:flex;gap:6px;margin-top:8px}
 .empty{text-align:center;color:var(--muted);padding:28px 10px;font-size:14px}
 nav{position:fixed;bottom:0;left:0;right:0;z-index:6;display:grid;grid-template-columns:repeat(5,1fr);
   background:rgba(13,19,26,.96);backdrop-filter:blur(14px);border-top:1px solid var(--line);
@@ -108,6 +129,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
   <div class="logo">BB</div>
   <div><h1>BetBot</h1><div class="small muted" id="subtitle" data-i18n="subtitle">probability engine / вероятностный движок</div></div>
   <div class="bank"><b id="hdrBank">—</b><span id="hdrMode" data-i18n="paper_mode">paper</span></div>
+  <button type="button" class="help-btn" id="btnHelp" data-i18n-title="btn_help_title" title="How to use" aria-label="Help">?</button>
   <div class="lang-switch" id="langSwitch" role="group" aria-label="Language">
     <button type="button" data-lang="ru" data-i18n-title="lang_ru_title" title="Русский">RU</button>
     <button type="button" data-lang="en" data-i18n-title="lang_en_title" title="English">EN</button>
@@ -120,7 +142,10 @@ details summary{cursor:pointer;color:var(--muted);font-size:12px;margin:8px 0}
     <div class="card">
       <div class="spread">
         <div><h2 style="margin:0" data-i18n="scan_title">Market scan</h2><div class="small muted" id="scanMeta" data-i18n="scan_meta_empty">no scan yet</div></div>
-        <button class="primary" id="btnScan" data-i18n="btn_run_scan">Run scan</button>
+        <div class="row" style="gap:6px;flex-shrink:0">
+          <button class="ghost sm" id="btnHelpScan" data-i18n-title="btn_help_title" title="How to use" aria-label="Help" style="padding:11px 12px">?</button>
+          <button class="primary" id="btnScan" data-i18n="btn_run_scan">Run scan</button>
+        </div>
       </div>
       <div class="field" style="margin-top:10px"><label data-i18n="lbl_scope">League scope</label><select id="scanScope"></select></div>
       <div class="grid3" style="margin-top:12px">
@@ -419,6 +444,41 @@ const I18N = {
     sources_title: 'Data sources & categories',
     sources_history: 'History sources', sources_events: 'Events by source site',
     sources_categories: 'Events by category', sources_none: 'No events stored yet.',
+    help_title: 'How to use BetBot',
+    btn_help_title: 'How to use',
+    help_html: '<h4>1 · Scan</h4><ul>' +
+      '<li><b>Run scan</b> prices every stored event in the chosen league scope (normal = top leagues, pro leagues and manual entries) and lists value bets with positive expected value (EV).</li>' +
+      '<li>The <b>🔥 #1 · Top bet</b> card highlighted in gold is the most profitable potential bet in the list (highest EV); #2 and #3 by EV are outlined in green.</li>' +
+      '<li><b>Paper bet</b> records the bet in the paper ledger at the shown price and stake. <b>Research</b> asks the selected LLM for news context (capped at ±0.15 log-odds).</li></ul>' +
+      '<h4>2 · Events</h4><ul>' +
+      '<li>Add your own match and odds from one or more bookmakers: more books give a cleaner margin removal (devigging). Every card shows the kick-off date and time in your local timezone.</li>' +
+      '<li><b>Refresh feeds</b> pulls live Winline / Fonbet lines where available. Filter by scope, category and source site; sort by start time.</li></ul>' +
+      '<h4>3 · Analysis</h4><ul>' +
+      '<li><b>Rank profitable bets</b> runs the Dixon-Coles + Poisson GLM ensemble on each event and ranks picks; the highest-EV picks are highlighted, with the potential profit for the suggested stake.</li>' +
+      '<li><b>Full report</b> shows the priced outcomes table (best EV row highlighted), team form, head-to-head, pattern tests with FDR q-values, odds movement and the walk-forward backtest.</li>' +
+      '<li><b>Backtest</b> is an honest walk-forward check against closing odds with ROI confidence intervals and Brier/log-loss skill.</li></ul>' +
+      '<h4>4 · Ledger (paper bets)</h4><ul>' +
+      '<li>Every paper bet shows its kick-off time, probabilities (p, market, model) and status. Settle it with <b>Win / Lose / Void</b> or <b>Settle by score</b> (add closing odds to get CLV).</li>' +
+      '<li><b>Check results</b> auto-settles open bets once the match appears in stored history.</li>' +
+      '<li><b>Edit</b> changes outcome, bookmaker, odds, stake, probabilities, kick-off time, result, score and closing odds; PnL, expected PnL and CLV are recalculated automatically.</li>' +
+      '<li><b>Delete</b> removes the paper bet after confirmation. Verification statistics update at once.</li>' +
+      '<li><b>Model verification</b> compares predicted vs actual win rate, calibration (ECE), Brier/log-loss against the market, CLV and ROI with a 95% bootstrap interval. Below 30 settled bets the verdict is “sample too small”.</li></ul>' +
+      '<h4>5 · Model and Telegram</h4><ul>' +
+      '<li>The <b>Model</b> tab tests the LLM profile, predicts a fixture and offers sure-bet, Kelly and Monte Carlo calculators.</li>' +
+      '<li>Bot commands: /scan, /top, /paper, /bank, /stats, /verify, /settle, /autosettle, /events, /add, /collect, /deep, /backtest, /predict, /app, /lang.</li>' +
+      '<li>Paper trading only: no bet is ever certain; EV is an estimate and the confidence interval is the honest measure of the edge.</li></ul>',
+    badge_top: 'Top bet', badge_hot: 'Top EV',
+    potential_profit: 'Potential profit {x}',
+    btn_edit: 'Edit', btn_delete: 'Delete', btn_save: 'Save',
+    confirm_delete_bet: 'Delete paper bet',
+    toast_bet_saved: 'Bet updated', toast_bet_deleted: 'Bet deleted', toast_bet_nochange: 'Nothing changed',
+    toast_odds_invalid: 'Odds must be greater than 1', toast_stake_invalid: 'Stake must be greater than 0',
+    toast_prob_invalid: 'Probability must be between 0 and 100%',
+    edit_bet_title: 'Edit paper bet',
+    lbl_outcome: 'Outcome', lbl_p_pct: 'p, %', lbl_market_p_pct: 'market p, %', lbl_model_p_pct: 'model p, %',
+    lbl_event_start: 'Kick-off (local time)', lbl_result: 'Result', lbl_score: 'Score', lbl_close: 'Closing odds',
+    opt_keep_status: 'keep current', hint_edit_optional: 'Leave a probability or closing odds empty to clear it.',
+    toast_book_req: 'Bookmaker cannot be empty', toast_event_start_invalid: 'Invalid kick-off date or time',
     units_suffix: ''
   },
   ru: {
@@ -559,6 +619,41 @@ const I18N = {
     sources_title: 'Источники данных и категории',
     sources_history: 'Источники истории', sources_events: 'События по сайтам-источникам',
     sources_categories: 'События по категориям', sources_none: 'Событий пока нет.',
+    help_title: 'Как пользоваться BetBot',
+    btn_help_title: 'Инструкция',
+    help_html: '<h4>1 · Скан</h4><ul>' +
+      '<li><b>Запустить скан</b> оценивает все сохранённые события в выбранных лигах (normal = топ-лиги, про-лиги и ручные события) и показывает value-ставки с положительным матожиданием (EV).</li>' +
+      '<li>Карточка <b>🔥 №1 · Топ-ставка</b>, выделенная золотым, — самая прибыльная потенциальная ставка списка (максимальный EV); №2 и №3 по EV обведены зелёным.</li>' +
+      '<li><b>Бумажная ставка</b> записывает ставку в журнал по указанным коэффициенту и сумме. <b>Исследование</b> запрашивает у выбранной LLM новостной контекст (поправка не более ±0.15 лог-шансов).</li></ul>' +
+      '<h4>2 · События</h4><ul>' +
+      '<li>Добавьте свой матч и коэффициенты одного или нескольких букмекеров: чем больше букмекеров, тем точнее очистка маржи. В каждой карточке показаны дата и время начала в вашем местном часовом поясе.</li>' +
+      '<li><b>Обновить фиды</b> подтягивает живые линии Winline / Fonbet, где они доступны. Фильтры по лигам, категории и сайту-источнику; сортировка по времени начала.</li></ul>' +
+      '<h4>3 · Анализ</h4><ul>' +
+      '<li><b>Рейтинг прибыльных ставок</b> запускает ансамбль Диксона-Коулза и пуассоновской GLM по каждому событию и ранжирует пики; ставки с максимальным EV подсвечиваются вместе с потенциальной прибылью для рекомендованной суммы.</li>' +
+      '<li><b>Полный отчёт</b> показывает таблицу оценённых исходов (строка с лучшим EV подсвечена), форму команд, личные встречи, проверку паттернов с q-значениями FDR, движение коэффициентов и walk-forward бэктест.</li>' +
+      '<li><b>Бэктест</b> — честная walk-forward проверка против закрывающих коэффициентов с доверительным интервалом ROI и Brier/log-loss skill.</li></ul>' +
+      '<h4>4 · Журнал (бумажные ставки)</h4><ul>' +
+      '<li>У каждой бумажной ставки видны время начала, вероятности (p, рынок, модель) и статус. Рассчитайте её кнопками <b>Выигрыш / Проигрыш / Возврат</b> или <b>Рассчитать по счёту</b> (укажите закрывающий коэффициент, чтобы получить CLV).</li>' +
+      '<li><b>Сверить результаты</b> автоматически рассчитывает открытые ставки, когда матч появляется в сохранённой истории.</li>' +
+      '<li><b>Изменить</b> открывает форму: исход, букмекер, коэффициент, сумма, вероятности, время начала, результат, счёт и закрывающий коэффициент; PnL, ожидаемый PnL и CLV пересчитываются автоматически.</li>' +
+      '<li><b>Удалить</b> удаляет бумажную ставку после подтверждения. Статистика проверки обновляется сразу.</li>' +
+      '<li><b>Проверка модели</b> сравнивает прогноз и факт доли побед, калибровку (ECE), Brier/log-loss против рынка, CLV и ROI с 95% бутстрап-интервалом. Пока рассчитано меньше 30 ставок, вердикт — «выборка мала».</li></ul>' +
+      '<h4>5 · Модель и Telegram</h4><ul>' +
+      '<li>Вкладка <b>Модель</b> проверяет LLM-профиль, прогнозирует матч и содержит калькуляторы вилочек, Келли и Монте-Карло.</li>' +
+      '<li>Команды бота: /scan, /top, /paper, /bank, /stats, /verify, /settle, /autosettle, /events, /add, /collect, /deep, /backtest, /predict, /app, /lang.</li>' +
+      '<li>Только бумажная торговля: ни одна ставка не бывает гарантированной; EV — это оценка, а честная мера преимущества — доверительный интервал.</li></ul>',
+    badge_top: 'Топ-ставка', badge_hot: 'Топ EV',
+    potential_profit: 'Потенциальная прибыль {x}',
+    btn_edit: 'Изменить', btn_delete: 'Удалить', btn_save: 'Сохранить',
+    confirm_delete_bet: 'Удалить бумажную ставку',
+    toast_bet_saved: 'Ставка обновлена', toast_bet_deleted: 'Ставка удалена', toast_bet_nochange: 'Изменений нет',
+    toast_odds_invalid: 'Коэффициент должен быть больше 1', toast_stake_invalid: 'Сумма ставки должна быть больше 0',
+    toast_prob_invalid: 'Вероятность должна быть от 0 до 100%',
+    edit_bet_title: 'Редактирование ставки',
+    lbl_outcome: 'Исход', lbl_p_pct: 'p, %', lbl_market_p_pct: 'рынок p, %', lbl_model_p_pct: 'модель p, %',
+    lbl_event_start: 'Начало (местное время)', lbl_result: 'Результат', lbl_score: 'Счёт', lbl_close: 'Закрывающий коэф.',
+    opt_keep_status: 'без изменений', hint_edit_optional: 'Оставьте вероятность или закрывающий коэффициент пустым, чтобы очистить поле.',
+    toast_book_req: 'Букмекер не может быть пустым', toast_event_start_invalid: 'Некорректные дата или время начала',
     units_suffix: ''
   }
 };
@@ -656,6 +751,54 @@ const statusLabel = s => {
   return tr === k ? String(s ?? '') : tr;
 };
 const fmtDate = ts => new Date(ts * 1000).toLocaleString(LANG === 'ru' ? 'ru-RU' : 'en-US');
+
+// Format an event kick-off (ISO string, plain date or unix seconds) in the user's local time.
+function fmtEventTime(start) {
+  if (start == null || start === '') return '';
+  let d;
+  if (typeof start === 'number') {
+    d = new Date(start < 1e12 ? start * 1000 : start);
+  } else {
+    const s = String(start).trim();
+    // A plain YYYY-MM-DD is a calendar date, not UTC midnight.
+    d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(s + 'T00:00:00') : new Date(s);
+  }
+  if (isNaN(d.getTime())) return String(start);
+  try {
+    return d.toLocaleString(LANG === 'ru' ? 'ru-RU' : 'en-US',
+      {weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+  } catch (e) { return d.toLocaleString(); }
+}
+const eventTimeHtml = start => {
+  const t = fmtEventTime(start);
+  return t ? `<div class="evtime">📅 ${esc(t)}</div>` : '';
+};
+// ISO timestamp -> value for <input type="datetime-local"> in local time.
+function toLocalInput(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+// Rank items by EV (1 = highest) so the most profitable potential bets can be highlighted.
+function evRanks(list) {
+  const order = (list || []).map((x, i) => ({i, ev: Number(x && x.ev) || 0})).sort((a, b) => b.ev - a.ev);
+  const out = {};
+  order.forEach((x, k) => { out[x.i] = k + 1; });
+  return out;
+}
+const hotClass = rank => rank === 1 ? ' hot top1' : (rank && rank <= 3) ? ' hot' : '';
+function hotBadge(rank) {
+  if (!rank || rank > 3) return '';
+  return rank === 1
+    ? `<span class="hot-badge">🔥 #1 · ${esc(T('badge_top'))}</span>`
+    : `<span class="hot-badge">🔥 #${rank} · ${esc(T('badge_hot'))}</span>`;
+}
+function profitLine(stake, ev) {
+  if (stake == null || ev == null || isNaN(stake) || isNaN(ev)) return '';
+  return `<div class="profit">${esc(T('potential_profit', {x: signed(Number(stake) * Number(ev))}))}</div>`;
+}
 
 function toast(msg) {
   const el = $('toast'); el.textContent = msg; el.classList.add('show');
@@ -821,7 +964,8 @@ function renderScan(res) {
       <div class="note" style="margin-top:8px">${esc(T('note_verify_odds'))}</div></div>`);
   });
   if (res.bets.length) {
-    out.push(`<div class="card"><h2>${esc(T('value_bets'))}</h2>${res.bets.map((r, i) => betCard(r, i)).join('')}</div>`);
+    const ranks = evRanks(res.bets);
+    out.push(`<div class="card"><h2>${esc(T('value_bets'))}</h2>${res.bets.map((r, i) => betCard(r, i, ranks[i])).join('')}</div>`);
   } else {
     out.push(`<div class="card"><div class="empty">${esc(T('empty_no_bets'))}</div></div>`);
   }
@@ -841,11 +985,12 @@ function renderScan(res) {
   document.querySelectorAll('[data-research]').forEach(b => b.onclick = () => openResearch(b.dataset.research));
 }
 
-function betCard(r, i) {
-  return `<div class="bet">
+function betCard(r, i, rank) {
+  return `<div class="bet${hotClass(rank)}">
     <div class="top"><div><div class="ev">${esc(r.event)}</div>
-      <div class="meta">${esc(outcomeLabel(r.outcome))} @ ${r.odds} · ${esc(r.book)}</div></div>
-      <span class="pill ${r.ev>0?'ok':'bad'}">EV ${signPct(r.ev)}</span></div>
+      <div class="meta">${esc(outcomeLabel(r.outcome))} @ ${r.odds} · ${esc(r.book)}</div>
+      ${eventTimeHtml(r.start)}${profitLine(r.stake, r.ev)}</div>
+      <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px">${hotBadge(rank)}<span class="pill ${r.ev>0?'ok':'bad'}">EV ${signPct(r.ev)}</span></div></div>
     <div class="stats">
       <div><span>${esc(T('lbl_model_p'))}</span><b>${pct(r.p)}</b></div>
       <div><span>${esc(T('lbl_market'))}</span><b>${pct(r.market_p)}</b></div>
@@ -928,6 +1073,7 @@ async function loadEvents() {
       const where = [e.league || e.sport, e.country].filter(Boolean).join(', ');
       return `<div class="bet"><div class="top"><div><div class="ev">${esc(e.label)}</div>
         <div class="meta">${esc(where)} ${e.is_target?'<span class="pill ok">'+esc(T('pill_target'))+'</span>':''}</div>
+        ${eventTimeHtml(e.start)}
         <div class="meta" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${cat?`<span class="pill">${esc(cat)}</span>`:''}<span class="pill">${srcLabel}</span>${e.country?'<span class="pill">'+esc(e.country)+'</span>':''}</div></div>
         <button class="danger sm" data-del="${esc(e.id)}">✕</button></div>
         <div style="margin-top:8px">${prices || '<span class="muted small">'+esc(T('no_odds'))+'</span>'}</div></div>`;
@@ -1034,11 +1180,116 @@ function betRow(x) {
   } else {
     const clv = (x.clv != null) ? ` · CLV ${signPct(x.clv)}` : '';
     const score = x.score ? ` · ${esc(x.score)}` : '';
-    body = `<div class="small ${x.pnl>=0?'pos':'neg'}" style="margin-top:6px">${esc(T('ledger_pnl', {x: signed(x.pnl)}))}${score}${clv}</div>`;
+    const close = (x.odds_close != null) ? ` · ${esc(T('lbl_close'))} ${x.odds_close}` : '';
+    body = `<div class="small ${x.pnl>=0?'pos':'neg'}" style="margin-top:6px">${esc(T('ledger_pnl', {x: signed(x.pnl)}))}${score}${close}${clv}</div>`;
   }
+  body += `<div class="actions">
+      <button class="ghost sm" data-edit-bet="${x.id}" style="flex:1">✎ ${esc(T('btn_edit'))}</button>
+      <button class="danger sm" data-del-bet="${x.id}" style="flex:1">🗑 ${esc(T('btn_delete'))}</button>
+    </div>`;
   return `<div class="bet"><div class="top"><div><div class="ev">#${x.id} ${esc(x.event)}</div>
-      <div class="meta">${esc(outcomeLabel(x.outcome))} @ ${x.odds} · ${esc(x.book)} · ${esc(T('ledger_stake', {x: money(x.stake)}))}</div>${probs}</div>
+      <div class="meta">${esc(outcomeLabel(x.outcome))} @ ${x.odds} · ${esc(x.book)} · ${esc(T('ledger_stake', {x: money(x.stake)}))}</div>${probs}${eventTimeHtml(x.event_start)}</div>
       <span class="pill ${x.status==='win'?'ok':x.status==='lose'?'bad':''}">${esc(statusLabel(x.status))}</span></div>${body}</div>`;
+}
+
+function openEditBet(id) {
+  const x = (S.ledgerBets || []).find(b => Number(b.id) === Number(id));
+  if (!x) return;
+  const modal = $('modal'), body = $('modalBody');
+  const pval = v => (v == null || isNaN(v)) ? '' : String(Math.round(Number(v) * 1000) / 10);
+  const nval = v => (v == null || isNaN(v)) ? '' : String(v);
+  const outcomes = ['home', 'draw', 'away'].map(o =>
+    `<option value="${o}" ${x.outcome === o ? 'selected' : ''}>${esc(outcomeLabel(o))}</option>`).join('');
+  const results = x.status === 'open'
+    ? `<option value="">${esc(T('opt_keep_status'))}</option>` + ['win', 'lose', 'void'].map(r => `<option value="${r}">${esc(statusLabel(r))}</option>`).join('')
+    : ['win', 'lose', 'void'].map(r => `<option value="${r}" ${x.status === r ? 'selected' : ''}>${esc(statusLabel(r))}</option>`).join('');
+  const origStart = toLocalInput(x.event_start);
+  body.innerHTML = `<h3>✎ ${esc(T('edit_bet_title'))} #${x.id}</h3>
+    <div class="small muted" style="margin:-6px 0 10px">${esc(x.event)}</div>
+    <div class="grid2">
+      <div class="field"><label>${esc(T('lbl_outcome'))}</label><select id="eOutcome">${outcomes}</select></div>
+      <div class="field"><label>${esc(T('lbl_bookmaker'))}</label><input id="eBook" value="${esc(x.book || '')}"></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>${esc(T('lbl_odds'))}</label><input id="eOdds" inputmode="decimal" value="${esc(nval(x.odds))}"></div>
+      <div class="field"><label>${esc(T('lbl_stake'))}</label><input id="eStake" inputmode="decimal" value="${esc(nval(x.stake))}"></div>
+    </div>
+    <div class="grid3">
+      <div class="field"><label>${esc(T('lbl_p_pct'))}</label><input id="eP" inputmode="decimal" value="${esc(pval(x.p))}"></div>
+      <div class="field"><label>${esc(T('lbl_market_p_pct'))}</label><input id="eMp" inputmode="decimal" value="${esc(pval(x.market_p))}"></div>
+      <div class="field"><label>${esc(T('lbl_model_p_pct'))}</label><input id="eModp" inputmode="decimal" value="${esc(pval(x.model_p))}"></div>
+    </div>
+    <div class="field"><label>${esc(T('lbl_event_start'))}</label><input id="eStart" type="datetime-local" value="${esc(origStart)}"></div>
+    <div class="grid2">
+      <div class="field"><label>${esc(T('lbl_result'))}</label><select id="eResult">${results}</select></div>
+      <div class="field"><label>${esc(T('lbl_score'))}</label><input id="eScore" value="${esc(x.score || '')}" placeholder="${esc(T('ph_score'))}"></div>
+    </div>
+    <div class="field"><label>${esc(T('lbl_close'))}</label><input id="eClose" inputmode="decimal" value="${esc(nval(x.odds_close))}" placeholder="${esc(T('ph_close'))}"></div>
+    <div class="note" style="margin-bottom:10px">${esc(T('hint_edit_optional'))}</div>
+    <div class="row">
+      <button class="ghost" id="eCancel" style="flex:1">${esc(T('btn_close'))}</button>
+      <button class="primary" id="eSave" style="flex:1">${esc(T('btn_save'))}</button>
+    </div>`;
+  modal.classList.add('show');
+  $('eCancel').onclick = () => modal.classList.remove('show');
+  $('eSave').onclick = async () => {
+    const num = s => { const v = parseFloat(String(s == null ? '' : s).trim().replace(',', '.')); return isNaN(v) ? null : v; };
+    const payload = {};
+    const outcome = $('eOutcome').value;
+    if (outcome !== x.outcome) payload.outcome = outcome;
+    const book = $('eBook').value.trim();
+    if (!book) return toast(T('toast_book_req'));
+    if (book !== (x.book || '')) payload.book = book;
+    const odds = num($('eOdds').value);
+    if (odds == null || odds <= 1) return toast(T('toast_odds_invalid'));
+    if (odds !== Number(x.odds)) payload.odds = odds;
+    const stake = num($('eStake').value);
+    if (stake == null || stake <= 0) return toast(T('toast_stake_invalid'));
+    if (stake !== Number(x.stake)) payload.stake = stake;
+    const probs = [['eP', x.p, 'p'], ['eMp', x.market_p, 'market_p'], ['eModp', x.model_p, 'model_p']];
+    for (const [elId, cur, key] of probs) {
+      const raw = ($(elId).value || '').trim();
+      if (raw === '') {
+        if (cur != null) payload[key] = null;
+        continue;
+      }
+      const v = num(raw);
+      if (v == null || v <= 0 || v >= 100) return toast(T('toast_prob_invalid'));
+      if (cur == null || Math.abs(v / 100 - Number(cur)) > 1e-9) payload[key] = Math.round(v * 100) / 10000;
+    }
+    const startRaw = ($('eStart').value || '').trim();
+    if (startRaw !== origStart) {
+      if (!startRaw) payload.event_start = '';
+      else {
+        const d = new Date(startRaw);
+        if (isNaN(d.getTime())) return toast(T('toast_event_start_invalid'));
+        payload.event_start = d.toISOString();
+      }
+    }
+    const resVal = $('eResult').value;
+    if (resVal && resVal !== x.status) payload.result = resVal;
+    const score = $('eScore').value.trim();
+    if (score !== (x.score || '')) payload.score = score;
+    const closeRaw = ($('eClose').value || '').trim();
+    const origClose = x.odds_close == null ? '' : String(x.odds_close);
+    if (closeRaw !== origClose) {
+      if (closeRaw === '') payload.odds_close = null;
+      else {
+        const c = num(closeRaw);
+        if (c == null || c <= 1) return toast(T('toast_odds_invalid'));
+        payload.odds_close = c;
+      }
+    }
+    if (!Object.keys(payload).length) return toast(T('toast_bet_nochange'));
+    const btn = $('eSave');
+    btn.disabled = true;
+    try {
+      await api('/bets/' + x.id, {method: 'PATCH', body: JSON.stringify(payload)});
+      modal.classList.remove('show');
+      toast(T('toast_bet_saved') + ' #' + x.id);
+      loadLedger();
+    } catch (e) { btn.disabled = false; toast(e.message); }
+  };
 }
 
 async function loadLedger() {
@@ -1053,6 +1304,7 @@ async function loadLedger() {
     $('sMdd').textContent = money(s.max_drawdown);
     $('sCi').textContent = s.pnl_95ci && s.pnl_95ci.n ? `[${signed(s.pnl_95ci.lo)}, ${signed(s.pnl_95ci.hi)}]` : T('not_enough_data');
     const bets = l.bets || [];
+    S.ledgerBets = bets;
     $('ledgerBody').innerHTML = renderVerification(s) + (bets.length
       ? `<div class="card"><h2>${esc(T('ledger_bets'))}</h2>${bets.map(betRow).join('')}</div>`
       : `<div class="card"><div class="empty">${esc(T('ledger_empty'))}</div></div>`);
@@ -1086,6 +1338,17 @@ async function loadLedger() {
       try { await api(`/bets/${id}/settle`, {method:'POST', body: JSON.stringify(body)}); toast(T('toast_settled')); loadLedger(); }
       catch(e) { toast(e.message); }
     });
+    document.querySelectorAll('[data-edit-bet]').forEach(btn => btn.onclick = () => openEditBet(Number(btn.dataset.editBet)));
+    document.querySelectorAll('[data-del-bet]').forEach(btn => btn.onclick = async () => {
+      const id = Number(btn.dataset.delBet);
+      if (!confirm(T('confirm_delete_bet') + ' #' + id + '?')) return;
+      btn.disabled = true;
+      try {
+        await api('/bets/' + id, {method: 'DELETE'});
+        toast(T('toast_bet_deleted') + ' #' + id);
+        loadLedger();
+      } catch (e) { btn.disabled = false; toast(e.message); }
+    });
   } catch(e) { console.warn(e); }
 }
 
@@ -1113,9 +1376,10 @@ async function loadAnalysis() {
     const ev = await api('/events');
     renderSources(d, ev);
     const sel = $('analysisEvent'), cur = sel.value;
-    sel.innerHTML = (ev.events || []).map(e =>
-      `<option value="${esc(e.id)}">${esc(e.label)}${e.league ? ' · ' + esc(e.league) : ''}</option>`).join('')
-      || `<option value="">${esc(T('no_events_stored'))}</option>`;
+    sel.innerHTML = (ev.events || []).map(e => {
+      const when = fmtEventTime(e.start);
+      return `<option value="${esc(e.id)}">${esc(e.label)}${e.league ? ' · ' + esc(e.league) : ''}${when ? ' · ' + esc(when) : ''}</option>`;
+    }).join('') || `<option value="">${esc(T('no_events_stored'))}</option>`;
     if (cur) sel.value = cur;
   } catch (e) { if (e.message !== 'locked') console.warn(e); }
 }
@@ -1190,11 +1454,15 @@ function renderTop(res) {
   if (!res.picks.length) {
     out.push(`<div class="card"><div class="empty">${T('empty_no_picks')}</div></div>`);
   }
+  const ranks = evRanks(res.picks);
   res.picks.forEach((p, i) => {
-    out.push(`<div class="bet">
+    const rank = ranks[i];
+    const league = p.event.league ? `${esc(p.event.league)} · ` : '';
+    out.push(`<div class="bet${hotClass(rank)}">
       <div class="top"><div><div class="ev">${esc(p.event.home)} - ${esc(p.event.away)}</div>
-        <div class="meta">${esc(outcomeLabel(p.outcome))} @ ${p.odds} · ${esc(p.book)}</div></div>
-        <span class="pill ok">EV ${signPct(p.ev)}</span></div>
+        <div class="meta">${league}${esc(outcomeLabel(p.outcome))} @ ${p.odds} · ${esc(p.book)}</div>
+        ${eventTimeHtml(p.event.start)}${profitLine(p.stake, p.ev)}</div>
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px">${hotBadge(rank)}<span class="pill ok">EV ${signPct(p.ev)}</span></div></div>
       <div class="stats">
         <div><span>${esc(T('lbl_model_p'))}</span><b>${pct(p.p)}</b></div>
         <div><span>${esc(T('lbl_market'))}</span><b>${pct(p.market_p)}</b></div>
@@ -1238,20 +1506,26 @@ function teamCard(name, t) {
 function renderReport(r) {
   const out = [];
   out.push(`<div class="card"><div class="spread"><div><h2 style="margin:0">${esc(r.event.home)} - ${esc(r.event.away)}</h2>
-    <div class="small muted">${esc(r.event.league || '')} · ${esc(T('generated_at', {date: fmtDate(r.generated)}))}</div></div>
+    <div class="small muted">${esc(r.event.league || '')}${r.event.league ? ' · ' : ''}${esc(T('generated_at', {date: fmtDate(r.generated)}))}</div>
+    ${eventTimeHtml(r.event.start)}</div>
     <span class="pill">${esc(r.event.id)}</span></div>
     <div style="margin-top:10px">${r.conclusions.map(c => `<div class="note" style="margin:7px 0">• ${esc(c)}</div>`).join('')}</div></div>`);
 
   if (r.outcomes && r.outcomes.length) {
-    const rows = r.outcomes.map(o => `<tr><td><b>${esc(outcomeLabel(o.outcome))}</b></td>
+    const oRanks = evRanks(r.outcomes);
+    const rows = r.outcomes.map((o, oi) => {
+      const orank = (o.ev > 0 && oRanks[oi] <= 3) ? oRanks[oi] : null;
+      const hotRow = orank ? ` class="hotrow${orank === 1 ? ' top1' : ''}"` : '';
+      return `<tr${hotRow}><td><b>${esc(outcomeLabel(o.outcome))}</b></td>
       <td>${pct(o.market_p)}</td>
       <td>${o.model_p == null ? '—' : pct(o.model_p)}${o.ci ? `<div class="muted" style="font-size:10px">${pct(o.ci[0])}–${pct(o.ci[1])}</div>` : ''}</td>
       <td>${pct(o.p)}</td>
       <td>${o.best_odds.toFixed(2)}<div class="muted" style="font-size:10px">${esc(o.book)}</div></td>
-      <td class="${cls(o.ev)}">${signPct(o.ev)}</td>
+      <td class="${cls(o.ev)}">${orank === 1 ? '🔥 ' : ''}${signPct(o.ev)}</td>
       <td>${money(o.stake)}</td>
       <td><span class="pill ${o.confidence_label === 'high' ? 'ok' : o.confidence_label === 'low' ? 'bad' : 'warn'}">${esc(confLabel(o.confidence_label))}</span></td>
-      <td><button class="ghost sm" data-paper-report="${o.outcome}" title="${esc(T('btn_paper_bet'))}">${o.ev > 0 ? '＋' : '·'}</button></td></tr>`).join('');
+      <td><button class="ghost sm" data-paper-report="${o.outcome}" title="${esc(T('btn_paper_bet'))}">${o.ev > 0 ? '＋' : '·'}</button></td></tr>`;
+    }).join('');
     out.push(`<div class="card"><h2>${esc(T('priced_outcomes'))}</h2>
       <table class="tbl"><tr><th>${esc(T('th_outcome'))}</th><th>${esc(T('th_market'))}</th><th>${esc(T('th_model'))}</th><th>${esc(T('th_blend'))}</th><th>${esc(T('th_best'))}</th><th>${esc(T('th_ev'))}</th><th>${esc(T('th_stake'))}</th><th>${esc(T('th_conf'))}</th><th></th></tr>${rows}</table>
       <div class="note" style="margin-top:8px">${esc(T('market_note', {
@@ -1455,6 +1729,18 @@ function renderCalc() {
     };
   }
 }
+
+// ---- help -------------------------------------------------------------
+function openHelp() {
+  const modal = $('modal'), body = $('modalBody');
+  body.innerHTML = `<h3>📖 ${esc(T('help_title'))}</h3><div class="help">${T('help_html')}</div>
+    <button class="ghost" id="helpClose" style="width:100%;margin-top:14px">${esc(T('btn_close'))}</button>`;
+  modal.classList.add('show');
+  $('helpClose').onclick = () => modal.classList.remove('show');
+}
+$('btnHelp').onclick = openHelp;
+$('btnHelpScan').onclick = openHelp;
+$('modal').onclick = e => { if (e.target === $('modal')) $('modal').classList.remove('show'); };
 
 applyI18n();
 renderCalc();

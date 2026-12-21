@@ -87,6 +87,21 @@ class SettleIn(BaseModel):
     odds_close: float | None = Field(default=None, gt=1)
 
 
+class BetUpdateIn(BaseModel):
+    """Partial edit of a paper bet; only fields sent by the client are applied."""
+    outcome: Literal["home", "draw", "away"] | None = None
+    book: str | None = Field(default=None, max_length=40)
+    odds: float | None = Field(default=None, gt=1)
+    stake: float | None = Field(default=None, gt=0)
+    p: float | None = Field(default=None, gt=0, lt=1)
+    market_p: float | None = Field(default=None, gt=0, lt=1)
+    model_p: float | None = Field(default=None, gt=0, lt=1)
+    event_start: str | None = Field(default=None, max_length=40)
+    result: Literal["win", "lose", "void"] | None = None
+    score: str | None = Field(default=None, max_length=20)
+    odds_close: float | None = Field(default=None, gt=1)
+
+
 class ArbIn(BaseModel):
     odds: list[float] = Field(min_length=2)
 
@@ -627,6 +642,27 @@ def make_router(state: AppState) -> APIRouter:
         if settled:
             hf_data.request_backup()
         return {"settled": len(settled), "bets": settled, "verification": state.ledger.verification()}
+
+    @router.patch("/bets/{bet_id}", dependencies=guard)
+    async def update_bet(bet_id: int, body: BetUpdateIn):
+        changes = body.model_dump(exclude_unset=True)
+        if not changes:
+            raise HTTPException(400, "no fields to update")
+        try:
+            bet = state.ledger.update(bet_id, changes)
+        except ValueError as ex:
+            raise HTTPException(400, str(ex)) from ex
+        if bet is None:
+            raise HTTPException(404, "bet not found")
+        hf_data.request_backup()
+        return {"id": bet_id, "bet": bet, "bankroll": state.ledger.bankroll()}
+
+    @router.delete("/bets/{bet_id}", dependencies=guard)
+    async def delete_bet(bet_id: int):
+        if not state.ledger.delete(bet_id):
+            raise HTTPException(404, "bet not found")
+        hf_data.request_backup()
+        return {"ok": True, "id": bet_id, "bankroll": state.ledger.bankroll()}
 
     @router.post("/bets/{bet_id}/settle", dependencies=guard)
     async def settle_bet(bet_id: int, body: SettleIn):

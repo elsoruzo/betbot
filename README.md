@@ -311,6 +311,38 @@ calibration table, CLV stats (mean/median/beat-close rate), by-outcome and by-bo
 and a plain-language assessment (`insufficient` below 30 resolved bets). With a small
 sample the app says so instead of declaring the model "right".
 
+Paper bets are editable: `PATCH /api/bets/{id}` accepts any subset of `outcome`, `book`,
+`odds`, `stake`, `p`, `market_p`, `model_p`, `event_start`, `result`, `score` and
+`odds_close`; `status`, `pnl`, `expected_pnl` and `clv` are recomputed from the merged row
+so an edited bet never keeps stale derived numbers. `DELETE /api/bets/{id}` removes a bet
+(404 if it does not exist). Both mutations trigger the HF snapshot backup like every other
+ledger change.
+
+### Mini App
+
+The Mini App (`webapp/index.html`, also served at the Vercel root) has five tabs:
+
+- **Scan** — run a market scan for a league scope; value bets are ranked by EV, the most
+  profitable potential bet (`#1 · Top bet`) is highlighted in gold with the potential
+  profit for the suggested stake, and `#2`/`#3` by EV are outlined in green. Each card
+  shows the kick-off date and time in the user's local timezone.
+- **Events** — add odds, refresh feeds, filter by scope / category / source / sport and
+  see every stored event with its kick-off time.
+- **Analysis** — rank profitable bets (Top tab highlight + local date/time + potential
+  profit), open the full event report (best-EV outcome row highlighted), run the
+  walk-forward backtest, and inspect the data sources/categories.
+- **Ledger** — paper bankroll, model verification, and every paper bet with its kick-off
+  time, probabilities, closing odds and CLV. Open bets settle via `Win / Lose / Void` or
+  `Settle by score`; every bet has **Edit** (form for outcome, bookmaker, odds, stake,
+  probabilities, kick-off, result, score, closing odds) and **Delete** (with confirmation,
+  `DELETE /api/bets/{id}`).
+- **Model** — LLM profile test/selection, football model prediction, sure-bet / Kelly /
+  Monte Carlo calculators.
+
+The **?** button in the header (and next to *Run scan*) opens the built-in instructions
+in the current language (RU/EN). The language switch in the header reloads the app with
+the chosen locale.
+
 ## League categories, sources and default scope
 
 Bookmaker lines include hundreds of minor competitions. Every stored event gets a
@@ -390,6 +422,8 @@ log-odds**, so the LLM can inform the price but never set it.
 | POST | `/api/simulate` | Monte Carlo |
 | POST | `/api/predict` | Dixon-Coles for a fixture |
 | GET/POST | `/api/ledger`, `/api/bets` | paper ledger / place a bet (stores event, market and model probabilities, expected PnL) |
+| PATCH | `/api/bets/{id}` | edit a paper bet (partial: `outcome`, `book`, `odds`, `stake`, `p`, `market_p`, `model_p`, `event_start`, `result`, `score`, `odds_close`); PnL / expected PnL / CLV are recalculated |
+| DELETE | `/api/bets/{id}` | delete a paper bet |
 | POST | `/api/bets/{id}/settle` | settle as win/lose/void with optional `score` and `odds_close` (CLV) |
 | POST | `/api/bets/auto-settle` | settle open bets from stored `results` (also runs after data import/collect) |
 | GET | `/api/stats` | bankroll, ROI + bootstrap 95% CI, calibration/Brier/log-loss/ECE/CLV `verification` |
