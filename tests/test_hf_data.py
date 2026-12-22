@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+import base64
+import io
 import sqlite3
 import time
 import zipfile
 
+import pytest
+
 from betbot import hf_data
+
+
+@pytest.fixture(autouse=True)
+def _clean_storage_env(monkeypatch):
+    """Keep developer machine credentials out of the storage tests."""
+    for key in ("GITHUB_DATA_REPO", "GITHUB_DATA_TOKEN", "VERCEL"):
+        monkeypatch.delenv(key, raising=False)
 
 
 def _make_db(path, table, value):
@@ -194,6 +205,8 @@ def test_safe_error_hides_urls():
 def test_disabled_without_env(monkeypatch):
     monkeypatch.delenv("HF_DATA_REPO", raising=False)
     monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_DATA_REPO", raising=False)
+    monkeypatch.delenv("GITHUB_DATA_TOKEN", raising=False)
     assert hf_data.restore_if_configured("a", "b") == {"skipped": "disabled"}
     assert hf_data.start_backup_thread("a", "b") is None
     hf_data.request_backup()  # no-op
@@ -372,3 +385,163 @@ def test_sync_never_overwrites_unuploaded_local_changes(tmp_path, monkeypatch):
         assert imports == []
     finally:
         hf_data.stop_backup_thread(worker)
+
+
+class _FakeGitHub:
+    """In-memory stand-in for the GitHub Contents API calls used by hf_data."""
+
+    def __init__(self):
+        self.content: bytes | None = None
+        self.blob_sha = ""
+        self.branch_sha = "a" * 40
+        self.revision = 0
+        self.calls: list[tuple[str, str]] = []
+        self.puts = 0
+
+    def publish(self, store_path, ledger_path):
+        data, _ = hf_data.build_snapshot(str(store_path), str(ledger_path))
+        self.content = data
+        self.blob_sha = f"blob{len(data)}"
+        self.revision += 1
+        self.branch_sha = f"{self.revision + 100:040x}"
+
+    def __call__(self, method, path, *, body=None, headers=None, raw=False, timeout=30.0):
+        self.calls.append((method, path))
+        if method == "GET" and path.endswith("/commits/main"):
+            if self.content is None:
+                raise RuntimeError("GitHub API HTTP 409 on GET /commits/main: empty")
+            return {"sha": self.branch_sha}
+        if method == "GET" and "/contents/betbot-data.zip" in path:
+            if self.content is None:
+                raise RuntimeError("GitHub API HTTP 404 on GET /contents/betbot-data.zip")
+            if raw:
+                return self.content
+            return {"sha": self.blob_sha}
+        if method == "PUT" and "/contents/betbot-data.zip" in path:
+            if self.content is not None and body.get("sha") != self.blob_sha:
+                raise RuntimeError("GitHub API HTTP 409 on PUT /contents/betbot-data.zip: conflict")
+            self.content = base64.b64decode(body["content"])
+            self.puts += 1
+            self.blob_sha = f"blob-{self.puts}"
+            self.revision += 1
+            self.branch_sha = f"{self.revision + 100:040x}"
+            return {"commit": {"sha": self.branch_sha}}
+        raise AssertionError(f"unexpected GitHub call: {method} {path}")
+
+
+def test_github_backend_restore_upload_and_sync(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    _sync_env(monkeypatch)
+    monkeypatch.setenv("HF_DATA_REPO", "user/hf-fallback")
+    monkeypatch.setenv("HF_TOKEN", "hf-token")
+    monkeypatch.setenv("GITHUB_DATA_REPO", "user/betbot-data")
+    monkeypatch.setenv("GITHUB_DATA_TOKEN", "ghp-test")
+    fake = _FakeGitHub()
+    monkeypatch.setattr(hf_data, "_gh_request", fake)
+    hf_data._reset_sync_state()
+
+    remote_store = tmp_path / "remote-store.db"
+    remote_ledger = tmp_path / "remote-ledger.db"
+    _make_db(remote_store, "events", "remote-v1")
+    _make_db(remote_ledger, "bets", "bet-v1")
+    fake.publish(remote_store, remote_ledger)
+    assert hf_data._backend_name() == "github:user/betbot-data"
+
+    store = tmp_path / "events.db"
+    ledger = tmp_path / "ledger.db"
+    restored = hf_data.restore_if_configured(str(store), str(ledger))
+    assert restored["restored"] == {
+        hf_data.STORE_ARC: len(zipfile.ZipFile(io.BytesIO(fake.content)).read(hf_data.STORE_ARC)),
+        hf_data.LEDGER_ARC: len(zipfile.ZipFile(io.BytesIO(fake.content)).read(hf_data.LEDGER_ARC)),
+    }
+    assert _read_value(store, "events") == "remote-v1"
+    assert _read_value(ledger, "bets") == "bet-v1"
+    assert hf_data._LAST_REMOTE_SHA == fake.branch_sha
+
+    worker = hf_data.start_backup_thread(str(store), str(ledger),
+                                         seed_manifest=restored["manifest"])
+    assert worker is not None and not worker.is_alive()
+    try:
+        # Seeded worker does not re-upload the snapshot it just restored.
+        hf_data.request_backup()
+        assert fake.puts == 0
+
+        _make_db(store, "events", "local-v2")
+        hf_data.request_backup()
+        assert fake.puts == 1
+        assert worker.dirty is False
+        assert hf_data._LAST_REMOTE_SHA == fake.branch_sha
+        uploaded = io.BytesIO(fake.content)
+        with zipfile.ZipFile(uploaded) as zf:
+            with __import__("tempfile").TemporaryDirectory() as td:
+                zf.extract(hf_data.STORE_ARC, td)
+                assert _read_value(f"{td}/{hf_data.STORE_ARC}", "events") == "local-v2"
+
+        # A second serverless instance (stale revision, old manifest) pulls
+        # the commit uploaded above and only replaces the changed archive.
+        hf_data._LAST_REMOTE_SHA = "e" * 40
+        hf_data._LAST_REMOTE_MANIFEST = restored["manifest"]
+        hf_data._LAST_CHECK = 0.0
+        live_store, store_lock = _open_wal_db(tmp_path / "live-store.db", "events", "stale")
+        live_ledger, ledger_lock = _open_wal_db(tmp_path / "live-ledger.db", "bets", "stale")
+        store_obj = SimpleNamespace(db=live_store, lock=store_lock)
+        ledger_obj = SimpleNamespace(db=live_ledger, lock=ledger_lock)
+        synced = hf_data.sync_if_configured(store_obj, ledger_obj, force=True)
+        assert synced["revision"] == fake.branch_sha
+        assert synced["applied"][hf_data.STORE_ARC] > 0
+        assert synced["applied"][hf_data.LEDGER_ARC] == "unchanged"
+        assert live_store.execute("SELECT v FROM events").fetchall() == [("local-v2",)]
+        # The ledger archive digest did not change, so it was not replaced.
+        assert live_ledger.execute("SELECT v FROM bets").fetchall() == [("stale",)]
+        live_store.close()
+        live_ledger.close()
+    finally:
+        hf_data.stop_backup_thread(worker)
+
+
+def test_github_upload_retries_after_sha_conflict(monkeypatch):
+    monkeypatch.setenv("GITHUB_DATA_REPO", "user/betbot-data")
+    monkeypatch.setenv("GITHUB_DATA_TOKEN", "ghp-test")
+    monkeypatch.setattr(hf_data.time, "sleep", lambda _seconds: None)
+    calls = []
+    state = {"gets": 0, "puts": 0, "puts_with_fresh_sha": 0}
+
+    def fake_request(method, path, *, body=None, headers=None, raw=False, timeout=30.0):
+        calls.append((method, path, (body or {}).get("sha")))
+        if method == "GET":
+            state["gets"] += 1
+            # The first GET sees a stale blob SHA; the retry sees the fresh one.
+            return {"sha": "old-blob" if state["gets"] == 1 else "fresh-blob"}
+        if method == "PUT":
+            state["puts"] += 1
+            if state["puts"] == 1:
+                raise RuntimeError("GitHub API HTTP 409 on PUT: conflict")
+            assert body["sha"] == "fresh-blob"
+            assert base64.b64decode(body["content"]) == b"payload"
+            state["puts_with_fresh_sha"] += 1
+            return {"commit": {"sha": "f" * 40}}
+        raise AssertionError(method)
+
+    monkeypatch.setattr(hf_data, "_gh_request", fake_request)
+    sha = hf_data._gh_upload(b"payload", "test backup")
+    assert sha == "f" * 40
+    assert [c[0] for c in calls] == ["GET", "PUT", "GET", "PUT"]
+    assert state["puts_with_fresh_sha"] == 1
+
+
+def test_github_revision_empty_repository(monkeypatch):
+    monkeypatch.setenv("GITHUB_DATA_REPO", "user/betbot-data")
+    monkeypatch.setenv("GITHUB_DATA_TOKEN", "ghp-test")
+
+    def empty(method, path, **kwargs):
+        raise RuntimeError("GitHub API HTTP 409 on GET /repos/user/betbot-data/commits/main: empty")
+
+    monkeypatch.setattr(hf_data, "_gh_request", empty)
+    assert hf_data._gh_revision() == ""
+
+    def missing(method, path, **kwargs):
+        raise RuntimeError("GitHub API HTTP 404 on GET /repos/user/betbot-data/commits/main")
+
+    monkeypatch.setattr(hf_data, "_gh_request", missing)
+    assert hf_data._gh_revision() == ""

@@ -1,17 +1,28 @@
-"""Back up the SQLite databases to a private Hugging Face Dataset.
+"""Back up the SQLite databases to a private remote repository.
 
-Free cloud instances (Render, Hugging Face Spaces) have an ephemeral
+Free cloud instances (Vercel, Render, Hugging Face Spaces) have an ephemeral
 filesystem, so the database files would be lost on every restart or rebuild.
-When ``HF_DATA_REPO`` and ``HF_TOKEN`` are set, the app:
+Two storage backends are supported:
+
+* **Private GitHub repository** (preferred): when ``GITHUB_DATA_REPO`` and
+  ``GITHUB_DATA_TOKEN`` are set, snapshots are read and written through the
+  GitHub Contents API. Commits take about a second, unlike Hugging Face
+  dataset commits which are throttled to roughly one per 30 seconds after a
+  short burst.
+* **Private Hugging Face Dataset** (fallback): ``HF_DATA_REPO`` + ``HF_TOKEN``
+  with the ``betbot-data.zip`` file and periodic history squashing.
+
+With either backend configured the app:
 
 * restores the latest ``betbot-data.zip`` snapshot before opening SQLite
   (only for files that are missing or older than the snapshot);
-* periodically snapshots both databases with ``sqlite3.Connection.backup``
-  and uploads the zip to the dataset when its content changed;
-* squashes the dataset history from time to time so old snapshots do not pile
-  up in git/LFS storage.
+* snapshots both databases with ``sqlite3.Connection.backup`` and uploads the
+  zip when its content changed (synchronously inside the request on
+  serverless hosts);
+* pulls a newer snapshot written by another serverless instance before each
+  API request when its commit changed.
 
-All functions are safe no-ops when the dataset is not configured, so local
+All functions are safe no-ops when no backend is configured, so local
 development and tests do not touch the network.
 """
 from __future__ import annotations
@@ -91,8 +102,125 @@ def _token() -> str:
     return (os.getenv("HF_TOKEN") or "").strip()
 
 
+def _gh_repo() -> str:
+    return (os.getenv("GITHUB_DATA_REPO") or "").strip().strip("/")
+
+
+def _gh_token() -> str:
+    return (os.getenv("GITHUB_DATA_TOKEN") or "").strip()
+
+
+def _gh_enabled() -> bool:
+    return bool(_gh_repo() and _gh_token())
+
+
 def _enabled() -> bool:
-    return bool(_repo() and _token())
+    return _gh_enabled() or bool(_repo() and _token())
+
+
+def _backend_name() -> str:
+    if _gh_enabled():
+        return f"github:{_gh_repo()}"
+    return f"hf:{_repo()}"
+
+
+GITHUB_API = "https://api.github.com"
+
+
+def _gh_request(method: str, path: str, *, body: dict | None = None,
+                headers: dict | None = None, raw: bool = False,
+                timeout: float = 30.0):
+    """Call the GitHub REST API; ``path`` is relative to api.github.com.
+
+    The token travels only in the Authorization header and is never included
+    in exceptions or logs.
+    """
+    import httpx
+
+    merged = {
+        "Authorization": f"Bearer {_gh_token()}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "betbot-sync",
+    }
+    if headers:
+        merged.update(headers)
+    try:
+        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+            resp = client.request(method, GITHUB_API + path, json=body, headers=merged)
+    except httpx.HTTPError as ex:
+        raise RuntimeError(f"GitHub request failed: {type(ex).__name__}") from None
+    if resp.status_code >= 400:
+        detail = ""
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict):
+                detail = str(payload.get("message") or "")[:140]
+        except ValueError:
+            pass
+        raise RuntimeError(
+            f"GitHub API HTTP {resp.status_code} on {method} {path.split('?')[0]}: {detail}".strip())
+    if raw:
+        return resp.content
+    return resp.json() if resp.content else {}
+
+
+def _gh_revision() -> str:
+    """Current commit SHA of the snapshot repository's default branch."""
+    try:
+        data = _gh_request("GET", f"/repos/{_gh_repo()}/commits/main", timeout=15)
+    except RuntimeError as ex:
+        # 409: empty repository, 404: branch does not exist yet.
+        if "HTTP 409" in str(ex) or "HTTP 404" in str(ex):
+            return ""
+        raise
+    return str((data or {}).get("sha") or "")
+
+
+def _gh_download(revision: str | None = None) -> bytes:
+    ref = revision or "main"
+    return _gh_request(
+        "GET",
+        f"/repos/{_gh_repo()}/contents/{ZIP_NAME}?ref={ref}",
+        headers={"Accept": "application/vnd.github.raw+json"},
+        raw=True,
+        timeout=30,
+    )
+
+
+def _gh_upload(data: bytes, message: str) -> str:
+    """Create or update the snapshot file; returns the new commit SHA.
+
+    The Contents API needs the current blob SHA for updates. When two
+    instances race, GitHub answers 409/422 and we refresh the SHA and retry.
+    """
+    import base64
+
+    path = f"/repos/{_gh_repo()}/contents/{ZIP_NAME}"
+    encoded = base64.b64encode(data).decode("ascii")
+    last_ex: RuntimeError | None = None
+    for attempt in range(3):
+        file_sha = ""
+        try:
+            current = _gh_request("GET", path + "?ref=main", timeout=20)
+            if isinstance(current, dict):
+                file_sha = str(current.get("sha") or "")
+        except RuntimeError as ex:
+            if "HTTP 404" not in str(ex):
+                raise
+        payload: dict = {"message": message, "content": encoded, "branch": "main"}
+        if file_sha:
+            payload["sha"] = file_sha
+        try:
+            result = _gh_request("PUT", path, body=payload, timeout=45)
+            return str(((result or {}).get("commit") or {}).get("sha") or "")
+        except RuntimeError as ex:
+            last_ex = ex
+            if "HTTP 409" in str(ex) or "HTTP 422" in str(ex):
+                time.sleep(0.2 + 0.25 * attempt)
+                continue
+            raise
+    raise last_ex or RuntimeError("GitHub upload failed")
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -217,12 +345,25 @@ def _endpoint() -> str:
 
 
 def _remote_revision() -> str:
-    """Current commit of the snapshot file (one HEAD request, no download)."""
+    """Current revision of the snapshot (one cheap request, no download)."""
+    if _gh_enabled():
+        return _gh_revision()
     from huggingface_hub import get_hf_file_metadata
 
     url = f"{_endpoint()}/datasets/{_repo()}/resolve/main/{ZIP_NAME}"
     meta = get_hf_file_metadata(url, token=_token(), timeout=10)
     return str(getattr(meta, "commit_hash", "") or getattr(meta, "etag", "") or "")
+
+
+def _download_snapshot(revision: str | None = None) -> bytes:
+    """Fetch the snapshot bytes for a known remote revision."""
+    if _gh_enabled():
+        return _gh_download(revision)
+    from huggingface_hub import hf_hub_download
+
+    path = hf_hub_download(repo_id=_repo(), filename=ZIP_NAME,
+                           repo_type="dataset", token=_token(), force_download=True)
+    return Path(path).read_bytes()
 
 
 def _apply_snapshot_to_connections(data: bytes, targets: list,
@@ -302,18 +443,15 @@ def sync_if_configured(store=None, ledger=None, *, force: bool = False) -> dict:
             return {"unchanged": True}
         if revision == _LAST_REMOTE_SHA:
             return {"unchanged": True}
-        from huggingface_hub import hf_hub_download
-        from huggingface_hub.errors import EntryNotFoundError
-
         try:
-            path = hf_hub_download(repo_id=_repo(), filename=ZIP_NAME,
-                                   repo_type="dataset", token=_token(), force_download=True)
-        except EntryNotFoundError:
-            return {"empty": True}
+            data = _download_snapshot(revision)
         except Exception as ex:  # noqa: BLE001
+            # GitHub returns 404 when no snapshot file exists; Hugging Face
+            # raises EntryNotFoundError (also matched by the 404 text check).
+            if "HTTP 404" in str(ex) or type(ex).__name__ == "EntryNotFoundError":
+                return {"empty": True}
             print(f"[hf_data] sync download failed: {_safe_error(ex)[:200]}", flush=True)
             return {"error": _safe_error(ex)}
-        data = Path(path).read_bytes()
         targets = []
         if store is not None:
             targets.append((STORE_ARC, store.db, store.lock))
@@ -334,10 +472,35 @@ def sync_if_configured(store=None, ledger=None, *, force: bool = False) -> dict:
 
 
 def restore_if_configured(store_path: str, db_path: str) -> dict:
-    """Download and apply the latest dataset snapshot when configured."""
+    """Download and apply the latest snapshot when a backend is configured."""
     global _LAST_REMOTE_SHA, _LAST_REMOTE_MANIFEST, _LAST_CHECK
     if not _enabled() or not _bool_env("HF_RESTORE", True):
         return {"skipped": "disabled"}
+    if _gh_enabled():
+        try:
+            revision = _gh_revision()
+            if not revision:
+                print(f"[hf_data] no snapshot in {_gh_repo()} yet (first run)", flush=True)
+                return {"empty": True}
+            try:
+                data = _gh_download(revision)
+            except RuntimeError as ex:
+                if "HTTP 404" in str(ex):
+                    print(f"[hf_data] no snapshot in {_gh_repo()} yet (first run)", flush=True)
+                    return {"empty": True}
+                raise
+            result = restore_from_zip_bytes(data, store_path, db_path)
+            manifest = result.get("manifest") or {}
+            with _SYNC_LOCK:
+                _LAST_REMOTE_SHA = revision
+                _LAST_REMOTE_MANIFEST = manifest
+                _LAST_CHECK = time.time()
+            print(f"[hf_data] restore from github:{_gh_repo()}: {result.get('restored', {})} "
+                  f"(snapshot created_at={manifest.get('created_at')})", flush=True)
+            return result
+        except Exception as ex:  # noqa: BLE001 - startup must survive a missing backup
+            print(f"[hf_data] restore FAILED ({_safe_error(ex)[:200]})", flush=True)
+            return {"error": _safe_error(ex)}
     try:
         from huggingface_hub import hf_hub_download
         from huggingface_hub.errors import EntryNotFoundError
@@ -372,7 +535,12 @@ def restore_if_configured(store_path: str, db_path: str) -> dict:
 
 
 class BackupWorker:
-    """Background uploader: snapshots on change and squashes old commits."""
+    """Uploader that snapshots SQLite on change.
+
+    Runs in a background thread locally; on serverless hosts ``flush()`` is
+    called synchronously inside the request. Hugging Face history is squashed
+    periodically to keep the dataset small.
+    """
 
     def __init__(self, store_path: str, db_path: str,
                  seed_manifest: dict | None = None):
@@ -404,7 +572,7 @@ class BackupWorker:
     def start(self) -> "BackupWorker":
         self._thread = threading.Thread(target=self._run, name="hf-data-backup", daemon=True)
         self._thread.start()
-        print(f"[hf_data] backup worker started: repo={_repo()} "
+        print(f"[hf_data] backup worker started: {_backend_name()} "
               f"interval={self.interval:.0f}s", flush=True)
         return self
 
@@ -461,31 +629,38 @@ class BackupWorker:
             if signature == self._last_hash:
                 self.dirty = False
                 return False
-            from huggingface_hub import HfApi
+            message = f"Auto-backup {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC"
+            api = None
+            if _gh_enabled():
+                commit = _gh_upload(data, message)
+            else:
+                from huggingface_hub import HfApi
 
-            api = HfApi(token=_token())
-            result = api.upload_file(
-                path_or_fileobj=data,
-                path_in_repo=ZIP_NAME,
-                repo_id=_repo(),
-                repo_type="dataset",
-                commit_message=f"Auto-backup {time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime())} UTC",
-            )
+                api = HfApi(token=_token())
+                result = api.upload_file(
+                    path_or_fileobj=data,
+                    path_in_repo=ZIP_NAME,
+                    repo_id=_repo(),
+                    repo_type="dataset",
+                    commit_message=message,
+                )
+                commit = str(getattr(result, "oid", "") or "")
             self._last_hash = signature
             self._last_upload = time.time()
             self._uploads_since_squash += 1
             self.dirty = False
             # Remember which remote commit now holds our data, so the request
             # that follows does not pull our own upload back down.
-            commit = str(getattr(result, "oid", "") or "")
             if _COMMIT_RE.match(commit):
                 _LAST_REMOTE_SHA = commit
                 _LAST_REMOTE_MANIFEST = manifest
                 _LAST_CHECK = time.time()
             digest = hashlib.sha256(data).hexdigest()
-            print(f"[hf_data] backup uploaded ({len(data)} bytes, sha256={digest[:12]})", flush=True)
+            print(f"[hf_data] backup uploaded to {_backend_name()} "
+                  f"({len(data)} bytes, sha256={digest[:12]})", flush=True)
             now = time.time()
-            if (self._uploads_since_squash >= self.squash_every
+            if api is not None and (
+                    self._uploads_since_squash >= self.squash_every
                     or (self._uploads_since_squash > 0 and now - self._last_squash >= self.squash_seconds)):
                 self._squash(api)
             return True
@@ -520,7 +695,7 @@ def start_backup_thread(store_path: str, db_path: str,
         if not _sync_enabled():
             worker.start()
         else:
-            print(f"[hf_data] synchronous backups enabled: repo={_repo()}", flush=True)
+            print(f"[hf_data] synchronous backups enabled: {_backend_name()}", flush=True)
         _WORKER = worker
         return _WORKER
 
